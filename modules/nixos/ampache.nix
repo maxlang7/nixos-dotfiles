@@ -29,7 +29,6 @@ let
 in
 {
   # ── Bind Mount ────────────────────────────────────────────────
-  # This makes your home music folder appear at /srv/music
   fileSystems."${musicDest}" = {
     device = "${musicSource}";
     options = [ "bind" "nofail" ];
@@ -39,11 +38,11 @@ in
   systemd.tmpfiles.rules = [
     "d ${ampacheRoot} 0750 ${ampacheUser} nginx -"
     "d ${musicDest} 0755 ${ampacheUser} nginx -"
-    # Granting traverse permissions to the home subdir specifically
     "a+ ${musicSource} - - - - u:${ampacheUser}:rX"
   ];
 
-  systemd.services.ampache-setup = {
+  # Deploy Ampache files on first boot
+  systemd.services.ampache-deploy = {
     description = "Deploy Ampache web app";
     wantedBy = [ "multi-user.target" ];
     before = [ "phpfpm-ampache.service" "nginx.service" ];
@@ -59,16 +58,10 @@ in
         chmod -R 750 ${ampacheRoot}
         chmod -R 770 ${ampacheRoot}/config
       fi
-
-      # Pre-seed catalog using the /srv/music path
-      ${pkgs.mariadb}/bin/mysql ampache -e "
-        INSERT IGNORE INTO catalog (name, path, catalog_type, last_update, enabled)
-        VALUES ('Music', '${musicDest}', 'local', UNIX_TIMESTAMP(), 1);
-      " 2>/dev/null || true
     '';
   };
 
-  # ── Watch ~/Music/ampache and trigger rescan on changes ───────
+  # ── Music Watcher & Rescanner ─────────────────────────────────
   systemd.paths.ampache-music-watch = {
     wantedBy = [ "multi-user.target" ];
     pathConfig = {
@@ -82,6 +75,8 @@ in
     serviceConfig = {
       Type = "oneshot";
       User = ampacheUser;
+      # Prevent race conditions if many files change at once
+      ExecStartPre = "${pkgs.coreutils}/bin/sleep 2";
       ExecStart = "${phpPackage}/bin/php ${ampacheRoot}/bin/cli run:updateCatalog";
     };
   };
@@ -93,7 +88,7 @@ in
     home = ampacheRoot;
   };
 
-  # Ensure the user's home directory is traversable by the webserver/ampache user
+  # Ensure the home folder allows traverse access
   users.users.${user}.homeMode = "711";
 
   # ── MariaDB ───────────────────────────────────────────────────
@@ -103,9 +98,7 @@ in
     ensureDatabases = [ "ampache" ];
     ensureUsers = [{
       name = ampacheUser;
-      ensurePermissions = {
-        "ampache.*" = "ALL PRIVILEGES";
-      };
+      ensurePermissions = { "ampache.*" = "ALL PRIVILEGES"; };
     }];
   };
 
@@ -115,32 +108,40 @@ in
     group = "nginx";
     inherit phpPackage;
     settings = {
-      "pm"                   = "dynamic";
-      "pm.max_children"      = 10;
-      "pm.start_servers"     = 2;
+      "pm" = "dynamic";
+      "pm.max_children" = 10;
+      "pm.start_servers" = 2;
       "pm.min_spare_servers" = 1;
       "pm.max_spare_servers" = 4;
-      "listen.owner"         = config.services.nginx.user;
-      "listen.group"         = config.services.nginx.group;
+      "listen.owner" = config.services.nginx.user;
+      "listen.group" = config.services.nginx.group;
       "php_admin_value[upload_max_filesize]" = "100M";
-      "php_admin_value[post_max_size]"       = "100M";
-      "php_admin_value[memory_limit]"        = "256M";
-      "php_admin_value[max_execution_time]"  = "360";
+      "php_admin_value[post_max_size]" = "100M";
+      "php_admin_value[memory_limit]" = "256M";
     };
   };
 
-  # ── Nginx ─────────────────────────────────────────────────────
+  # ── Nginx with Subsonic Support ───────────────────────────────
   services.nginx = {
     enable = true;
     virtualHosts."localhost" = {
       listen = [{ addr = "0.0.0.0"; port = 5042; }];
       root = "${ampacheRoot}";
 
+      # Fix for Feishin / Subsonic API
+      locations."^~ /rest/" = {
+        extraConfig = ''
+          rewrite ^/rest/(.*)\.view$ /rest/index.php?action=$1 last;
+          rewrite ^/rest/fake/(.*)$ /rest/index.php?action=$1 last;
+          fastcgi_pass unix:${config.services.phpfpm.pools.ampache.socket};
+          include ${pkgs.nginx}/conf/fastcgi_params;
+          fastcgi_param SCRIPT_FILENAME ${ampacheRoot}/rest/index.php;
+        '';
+      };
+
       locations."/" = {
         index = "index.php";
-        extraConfig = ''
-          try_files $uri $uri/ /index.php?$query_string;
-        '';
+        extraConfig = "try_files $uri $uri/ /index.php?$query_string;";
       };
 
       locations."~ \\.php$" = {
@@ -151,16 +152,9 @@ in
           include ${pkgs.nginx}/conf/fastcgi_params;
         '';
       };
-
-      locations."~* \\.(env|json|lock)$" = {
-        extraConfig = "deny all;";
-      };
     };
   };
 
-  # ── Firewall ──────────────────────────────────────────────────
   networking.firewall.allowedTCPPorts = [ 5042 ];
-
-  # ── Optional transcoding ──────────────────────────────────────
   environment.systemPackages = with pkgs; [ ffmpeg lame flac vorbis-tools ];
 }
