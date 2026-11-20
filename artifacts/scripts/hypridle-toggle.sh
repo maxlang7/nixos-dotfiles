@@ -23,6 +23,15 @@ uncaffeinate() {
     if lid_closed; then systemctl suspend; fi
 }
 
+refresh_ai_usage() (
+    # Coalesce lid-open, resume and unlock callbacks while Wi-Fi reconnects.
+    exec 8>"${XDG_RUNTIME_DIR:?}/waybar-ai-refresh.lock"
+    flock -n 8 || exit 0
+    sleep 4
+    pkill -RTMIN+10 -x waybar || true
+    pkill -RTMIN+14 -x waybar || true
+)
+
 lighting() (
     # Serialize lid and idle callbacks. A saved value belongs to the whole
     # dark interval, so a second reason for darkness cannot overwrite it.
@@ -74,10 +83,9 @@ lighting() (
                 hyprctl keyword misc:mouse_move_enables_dpms true >/dev/null
                 restore_brightness intel_backlight
             fi
-            # Do not hold the callback lock while Waybar settles.
+            # Release the lighting lock before waiting for Wi-Fi.
             flock -u 9
-            sleep 1
-            pkill -USR2 -x waybar || true ;;
+            refresh_ai_usage ;;
         *) return 2 ;;
     esac
 )
@@ -113,6 +121,7 @@ case "${1:-status}" in
         exit ;;
     # Compatibility for the old installed timer until the next activation.
     schedule) ;;
+    refresh-ai-usage) refresh_ai_usage; exit ;;
     dim|display-off|restore-screen|wake|lid-open)
         lighting "$1"; exit ;;
     lid-close)
