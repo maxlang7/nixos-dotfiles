@@ -55,5 +55,23 @@
         "gpt-6.1-terra"
       ]
     }
-  }
+  },
+  "defaultModelSelection": {
+    "instanceId": "codex-personal",
+    "model": "gpt-6.2-sol"
+  },
+  "favorites": [
+    {
+      "provider": "claudeAgent",
+      "model": "claude-opus-5"
+    },
+    {
+      "provider": "codex-personal",
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "provider": "codex-personal",
+      "model": "gpt-6.2-astra"
+    }
+  ]
 }
