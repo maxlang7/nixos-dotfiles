@@ -121,9 +121,9 @@ worker() {
         if (( result != 0 )); then
             printf 'T3 settings snapshot failed; rebuild stopped.\n' >&2
         elif [[ "$mode" == update ]]; then
-            sudo -n bash -c 'nix flake update --flake /etc/nixos && nixos-rebuild switch --flake /etc/nixos#Aragorn' || result=$?
+            sudo -n bash -c 'nix flake update --flake /etc/nixos && nixos-rebuild switch --keep-going --flake /etc/nixos#Aragorn' || result=$?
         else
-            sudo -n nixos-rebuild switch --flake /etc/nixos#Aragorn || result=$?
+            sudo -n nixos-rebuild switch --keep-going --flake /etc/nixos#Aragorn || result=$?
         fi
     else
         result=$?
