@@ -38,6 +38,9 @@
   # The endpoint is under langhorst.com. Resolve it normally before routing
   # that domain's DNS through the tunnel, including on peer restarts.
   systemd.services.wireguard-seltsam-peer-up = {
+    # DNS may be unavailable briefly while NetworkManager reconnects.
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = { Restart = "on-failure"; RestartSec = "10s"; };
     preStart = "${pkgs.systemd}/bin/resolvectl revert seltsam";
     postStart = ''
       ${pkgs.systemd}/bin/resolvectl dns seltsam 192.168.1.2
