@@ -1,6 +1,5 @@
 { pkgs, ... }:
 let
-  # Give the display time to return before reloading Waybar's modules.
   idleControl = "/etc/nixos/artifacts/scripts/hypridle-toggle.sh";
   wakeDisplay = "${idleControl} wake";
 in
@@ -17,6 +16,7 @@ in
             lock_cmd = "pidof hyprlock || hyprctl dispatch exec '/etc/nixos/artifacts/scripts/keyboard-remap-toggle.sh lock'";
             before_sleep_cmd = "loginctl lock-session";    # lock before suspend.
             after_sleep_cmd = wakeDisplay;
+            on_unlock_cmd = "${idleControl} refresh-ai-usage";
           }
         ];
           # set monitor backlight to minimum when timeout has passed, restore monitor backlight when activity detected.
