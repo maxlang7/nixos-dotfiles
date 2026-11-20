@@ -34,7 +34,7 @@ final: prev: {
     '';
     meta = prev.codex.meta;
   };
-  t3code = prev.t3code.override {
+  t3code = (prev.t3code.override {
     t3code-unwrapped = prev.t3code.unwrapped.overrideAttrs (finalAttrs: old: {
       # Pin the current stable release without updating unrelated packages.
       version = "0.1.7";
@@ -54,7 +54,37 @@ final: prev: {
         ../artifacts/patches/t3code-shortcuts.patch
       ];
     });
-  };
+  }).overrideAttrs (old: let
+    waitForShutdown = prev.writeShellScript "t3code-wait-for-shutdown" ''
+      # A second invocation should reach Electron immediately while its window
+      # is open, so single-instance activation and URL handoff still work.
+      if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] &&
+        ${prev.hyprland}/bin/hyprctl clients -j 2>/dev/null |
+          ${prev.jq}/bin/jq -e 'any(.[]; .class == "com.t3tools.T3Code" and .mapped)' >/dev/null 2>&1; then
+        exit 0
+      fi
+
+      # Electron releases its singleton before the backend finishes shutting
+      # down. Wait for that backend's exclusive SQLite transaction to end.
+      # Open the existing lock read-only; never remove or replace it.
+      owner="''${T3CODE_HOME:-$HOME/.t3}/userdata/server-owner.sqlite"
+      if [[ -f "$owner" ]]; then
+        ${prev.sqlite}/bin/sqlite3 -readonly -cmd '.timeout 45000' "$owner" \
+          'SELECT count(*) FROM sqlite_schema;' >/dev/null || true
+      fi
+    '';
+  in {
+    # This package uses buildEnv's buildCommand, which skips fixup hooks.
+    buildCommand = old.buildCommand + ''
+      mv "$out/bin/t3code-desktop" "$out/bin/.t3code-desktop-before-shutdown-guard"
+      printf '%s\n' \
+        '#!${prev.runtimeShell}' \
+        '${waitForShutdown}' \
+        "exec \"$out/bin/.t3code-desktop-before-shutdown-guard\" \"\$@\"" \
+        > "$out/bin/t3code-desktop"
+      chmod +x "$out/bin/t3code-desktop"
+    '';
+  });
   # Home "feature carousel" painted torn fragments of previously shown
   # album art around each cover (drop-shadow filter + GPU raster).
   feishin = prev.feishin.overrideAttrs (old: {
