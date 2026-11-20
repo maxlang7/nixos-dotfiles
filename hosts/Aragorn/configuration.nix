@@ -24,6 +24,12 @@
 
   networking.hostName = hostName;
 
+  # Keep the Framework airplane key from toggling radios at the kernel level.
+  services.udev.extraHwdb = ''
+    evdev:input:b0018v32ACp0006*
+      KEYBOARD_KEY_100c6=reserved
+  '';
+
   # Distrust roots involved in the eMudhra intermediate CA compromise.
   security.pki.caCertificateBlacklist = [
     "Comodo AAA Services root"
