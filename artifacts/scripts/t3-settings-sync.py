@@ -37,7 +37,7 @@ def selected_files(source, keys):
                 for key in ("binaryPath", "homePath", "shadowHomePath")
                 if key in instance.get("config", {})
             }
-        result[settings.name] = {
+        exported_settings = {
             "providerInstances": instances,
             "providerModelPreferences": {
                 name: {key: preferences[key]
@@ -46,6 +46,27 @@ def selected_files(source, keys):
                 if name in ("codex", "codex-personal")
             },
         }
+        if "defaultModelSelection" in data:
+            selection = data["defaultModelSelection"]
+            if not isinstance(selection, dict) or not all(
+                isinstance(selection.get(key), str) for key in ("instanceId", "model")
+            ):
+                raise ValueError("Unexpected default model selection format")
+            exported_settings["defaultModelSelection"] = {
+                key: selection[key] for key in ("instanceId", "model")
+            }
+        if "favorites" in data:
+            favorites = data["favorites"]
+            if not isinstance(favorites, list) or not all(
+                isinstance(item, dict)
+                and all(isinstance(item.get(key), str) for key in ("provider", "model"))
+                for item in favorites
+            ):
+                raise ValueError("Unexpected favorite models format")
+            exported_settings["favorites"] = [
+                {key: item[key] for key in ("provider", "model")} for item in favorites
+            ]
+        result[settings.name] = exported_settings
     bindings = source / "keybindings.json"
     if bindings.exists():
         data = read_json(bindings)

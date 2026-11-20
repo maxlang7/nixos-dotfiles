@@ -31,7 +31,7 @@ python /etc/nixos/artifacts/scripts/t3-settings-sync.py sync
 `client-settings-keys.json` explicitly lists exported preferences. New T3
 preferences require review before adding them here. This repository is public.
 The server settings snapshot includes only the reviewed Codex Work and Codex Home
-instances, their binary/home paths, and model visibility/order. Login credentials,
+instances, their binary/home paths, model visibility/order, and the identifiers for the default model and favorites. Login credentials,
 launch arguments, and other provider configuration are excluded. These home paths
 currently target `/home/maxlang`. Do not add credentials, browser profiles,
 databases, attachments, or caches. Keybindings export only key/command/when fields.
