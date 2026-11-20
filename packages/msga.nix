@@ -28,11 +28,11 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "msga";
-  version = "2026-11-01";
+  version = "2026-11-17";
 
   src = fetchurl {
     url = "https://msga.app/download/msga-linux-x86_64";
-    hash = "sha256-AIKbbvvZ12W4JwTQ/7qi1g87nq6n1Bjhwx/PIsHihco=";
+    hash = "sha256-ziuWuzEJFR0Tp/azMBKRRDGLPDzO3pecP9CXLuexeNA=";
   };
 
   icon = fetchurl {

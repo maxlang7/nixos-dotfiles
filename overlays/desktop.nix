@@ -1,11 +1,19 @@
 final: prev: {
+  grok-build = prev.grok-build.overrideAttrs (old: {
+    version = "1.0.89";
+    src = prev.fetchurl {
+      url = "https://x.ai/cli/grok-1.0.89-linux-x86_64";
+      hash = "sha256-o9+s5R2b3HH9Eh4Egd0C2bRqch96a4kvdWSA6WZuuh8=";
+    };
+    meta = old.meta // { platforms = [ "x86_64-linux" ]; };
+  });
   # Use OpenAI's complete release package to avoid a large Rust build.
   codex = prev.stdenvNoCC.mkDerivation {
     pname = "codex";
-    version = "0.167.0";
+    version = "0.171.0";
     src = prev.fetchurl {
-      url = "https://github.com/openai/codex/releases/download/rust-v0.167.0/codex-package-x86_64-unknown-linux-musl.tar.gz";
-      sha256 = "3bbf75e83de6b58aed28f2cf6e33ad423ec31fd4700a1457b94be557ea5a7c6e";
+      url = "https://github.com/openai/codex/releases/download/rust-v0.171.0/codex-package-x86_64-unknown-linux-musl.tar.gz";
+      sha256 = "sha256-g5HWd1dJa/0UiT7KbL8MlplL8mJ1Zv8fAY9wYAye9rM=";
     };
     sourceRoot = ".";
     nativeBuildInputs = [ prev.autoPatchelfHook ];
