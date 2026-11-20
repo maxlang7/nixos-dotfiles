@@ -1,4 +1,4 @@
-{pkgs, lib, user, userApps, ... }:
+{config, pkgs, lib, user, userApps, ... }:
 let
   calendarTui = userApps.calendarTui;
   msga = pkgs.callPackage ../../packages/msga.nix { };
@@ -30,6 +30,14 @@ in
     ];
 
   home.stateVersion = "25.05";
+  # The old writable Waybar and wallet files predate their managed symlinks.
+  # Preserve them before Home Manager checks for collisions. `run` also keeps
+  # this migration read-only during a Home Manager dry run.
+  home.activation.adoptDesktopConfigs = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+    run ${pkgs.coreutils}/bin/env PATH=${lib.makeBinPath [ pkgs.coreutils ]} \
+      ${pkgs.bash}/bin/bash ${../../artifacts/scripts/adopt-desktop-configs.sh} \
+      ${lib.escapeShellArg config.xdg.configHome} ${lib.escapeShellArg config.xdg.stateHome}
+  '';
   # One wake-up every five minutes; the app refreshes the full cache hourly.
   systemd.user.services.calendar-tui-sync = {
     Unit.Description = "Sync CMU Google Calendar cache";
