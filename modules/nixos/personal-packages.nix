@@ -7,7 +7,10 @@
         (pkgs.callPackage ../../packages/capture-select {})
         (pkgs.callPackage ../../packages/popup-launch {})
         audacity
-        mpv
+        (mpv.override {
+          # The stable Deno build fails in rusty-v8. Use the cached unstable build.
+          yt-dlp = pkgs.yt-dlp.override { jsRuntime = pkgs-unstable.deno; };
+        })
         inkscape
         gimp
         nemo-with-extensions
