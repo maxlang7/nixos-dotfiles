@@ -43,6 +43,9 @@
   };
   # Prefer the directly connected LAN when its subnet also has a tunnel route.
   networking.wireguard.interfaces.seltsam.metric = 1024;
+  networking.firewall.extraCommands = ''
+    iptables -A nixos-fw -i seltsam -s 192.168.99.7/32 -d 192.168.99.8/32 -p tcp --dport 3773 -j nixos-fw-accept
+  '';
 
   # Keep the Framework airplane key from toggling radios at the kernel level.
   services.udev.extraHwdb = ''
