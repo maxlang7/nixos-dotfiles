@@ -184,7 +184,7 @@
     "tooltip": true,
     "on-click": "popup-launch network 1100 700 audio-select network",
     "on-click-right": "popup-launch network 1100 700 audio-select network",
-    "on-click-middle": "bash /etc/nixos/artifacts/scripts/switch-connections.sh"
+    "on-click-middle": "if systemctl is-active --quiet wireguard-private-vpn.service; then systemctl stop wireguard-private-vpn.service; else systemctl start wireguard-private-vpn.service; fi"
   },
 
   "custom/bluetooth": {
