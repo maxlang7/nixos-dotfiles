@@ -10,10 +10,10 @@ final: prev: {
   # Use OpenAI's complete release package to avoid a large Rust build.
   codex = prev.stdenvNoCC.mkDerivation {
     pname = "codex";
-    version = "0.171.0";
+    version = "0.177.3";
     src = prev.fetchurl {
-      url = "https://github.com/openai/codex/releases/download/rust-v0.171.0/codex-package-x86_64-unknown-linux-musl.tar.gz";
-      sha256 = "sha256-g5HWd1dJa/0UiT7KbL8MlplL8mJ1Zv8fAY9wYAye9rM=";
+      url = "https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-x86_64-unknown-linux-musl.tar.gz";
+      sha256 = "sha256-OFrSO6blyD/s09uo4B8Dsao/htGD4IKKDnr4aZ8NuFA=";
     };
     sourceRoot = ".";
     nativeBuildInputs = [ prev.autoPatchelfHook ];

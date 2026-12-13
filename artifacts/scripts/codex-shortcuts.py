@@ -13,7 +13,7 @@ import tty
 
 PRESETS = {
     '7': ('Luna medium', '/model gpt-6-luna --reasoning=medium'),
-    '8': ('Sol 6.1 low', '/model gpt-6.1-sol --reasoning=low'),
+    '8': ('Sol 6.2 low', '/model gpt-6.2-sol --reasoning=low'),
     '5': ('Clear conversation', '/clear'),
     '6': ('Terra 6.1 low', '/model gpt-6.1-terra --reasoning=low'),
     '9': ('Toggle fast mode', '/fast'),
