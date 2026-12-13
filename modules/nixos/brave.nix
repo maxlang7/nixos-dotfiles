@@ -15,7 +15,6 @@ let
   extensions = {
     "aapbdbdomjkkjkaonfhkkikfgjllcleb" = "Google Translate";
     "abaeffeoghdijpompgnhikjcgnkacdmb" = "YouTube Clipper";
-    "alncdjedloppbablonallfbkeiknmkdi" = "Dark Mode - Night Eye";       # pinned
     "blaaajhemilngeeffpbfkdjjoefldkok" = "LeechBlock NG";
     "bnomihfieiccainjcjblhegjgglakjdd" = "Improve YouTube!";
     "cndibmoanboadcifjkjbdpjgfedanolh" = "BetterCampus (BetterCanvas)";
@@ -30,6 +29,7 @@ let
     "njgehaondchbmjmajphnhlojfnbfokng" = "Video Downloader PLUS";
     "nngceckbapebfimnlniiiahkandclblb" = "Bitwarden Password Manager";  # pinned
     "oocalimimngaihdkbihfgmpkcpnmlaoa" = "Netflix Party / Teleparty";
+    "pihphjfnfjmdbhakhjifipfdgbpenobg" = "DocsAfterDark";
     "ppkjalpibdaiahjefbapemimobpkpond" = "Overleaf Dark Mode";
   };
 
