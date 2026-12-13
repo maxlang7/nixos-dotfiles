@@ -16,7 +16,6 @@
     // "custom/nixos",
     // "custom/timer",
     "custom/codex-usage-cmu",
-    "custom/codex-usage-personal",
     "custom/grok-usage",
     "custom/capture",
     "custom/keyboard-remap"
@@ -85,16 +84,6 @@
     "tooltip": true,
     "on-click": "pkill -SIGRTMIN+10 waybar",
     "on-click-right": "ghostty -e codex"
-  },
-  "custom/codex-usage-personal": {
-    "exec": "CODEX_HOME=/home/maxlang/.codex_personal /etc/nixos/artifacts/scripts/codex-usage.sh Personal '⌂'",
-    "return-type": "json",
-    "escape": false,
-    "interval": 60,
-    "signal": 10,
-    "tooltip": true,
-    "on-click": "pkill -SIGRTMIN+10 waybar",
-    "on-click-right": "CODEX_HOME=/home/maxlang/.codex_personal ghostty -e codex"
   },
   "custom/grok-usage": {
     "exec": "/etc/nixos/artifacts/scripts/grok-usage.sh '󰚩'",

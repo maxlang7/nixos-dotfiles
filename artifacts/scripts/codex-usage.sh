@@ -93,7 +93,7 @@ if [ -n "$five_pct" ]; then
 fi
 
 jq -cn \
-  --arg text "<span size=\"120%\">$account_symbol</span> <span rise=\"0.5pt\">$five_str</span>" \
+  --arg text "<span size=\"120%\">$account_symbol</span> <span rise=\"0.5pt\">$five_str ($week_str)</span>" \
   --arg tooltip "$tooltip" \
   --arg class "$class" \
   '{text:$text,tooltip:$tooltip,class:$class}'
