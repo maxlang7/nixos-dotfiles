@@ -1,4 +1,4 @@
-{...}:
+{ config, ... }:
 {
   imports =
     [ # Include the results of the hardware scan.
@@ -26,8 +26,8 @@
     enable = true;
     settings = {
       # CPU settings
-      CPU_BOOST_ON_AC = 1;  # Enable CPU boost on AC power
-      CPU_BOOST_ON_BAT = 0; # Disable CPU boost on battery power
+      CPU_BOOST_ON_AC = if config.networking.hostName == "Aragorn" then 0 else 1;
+      CPU_BOOST_ON_BAT = 0;
       CPU_SCALING_GOVERNOR_ON_AC = "performance"; # Performance governor on AC
       CPU_SCALING_GOVERNOR_ON_BAT = "powersave";   # Powersave governor on battery
 
