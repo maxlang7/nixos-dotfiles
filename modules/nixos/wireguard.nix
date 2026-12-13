@@ -3,6 +3,17 @@
   # NixOS manages this tunnel and peer; NetworkManager must not overwrite them.
   networking.networkmanager.unmanaged = [ "interface-name:seltsam" ];
 
+  security.polkit.extraConfig = ''
+    polkit.addRule(function(action, subject) {
+        if (action.id === "org.freedesktop.systemd1.manage-units" &&
+            action.lookup("unit") === "wireguard-seltsam.service" &&
+            (action.lookup("verb") === "start" || action.lookup("verb") === "stop") &&
+            subject.user === "maxlang" && subject.local && subject.active) {
+            return polkit.Result.YES;
+        }
+    });
+  '';
+
   # Enable WireGuard
   networking.wireguard.interfaces = {
     seltsam = {
