@@ -1,0 +1,62 @@
+From 664c541aa4b1ac0b7d22df5cc7e7a23b1e5b8176 Mon Sep 17 00:00:00 2001
+From: maxlang7 <65080216+maxlang7@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 14:37:01 -0500
+Subject: [PATCH] feat(player): queue songs with Alt-click shortcuts
+
+---
+ .../item-list/helpers/item-list-controls.ts        | 14 ++++++++++++++
+ .../item-detail-list/item-detail-list.tsx          |  6 +++++-
+ 2 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/src/renderer/components/item-list/helpers/item-list-controls.ts b/src/renderer/components/item-list/helpers/item-list-controls.ts
+index e497cb15..a4b39650 100644
+--- a/src/renderer/components/item-list/helpers/item-list-controls.ts
++++ b/src/renderer/components/item-list/helpers/item-list-controls.ts
+@@ -60,6 +60,20 @@ export const useDefaultItemListControls = (args?: UseDefaultItemListControlsArgs
+                     return;
+                 }
+ 
++                if (
++                    event.altKey &&
++                    !event.ctrlKey &&
++                    !event.metaKey &&
++                    item._itemType === LibraryItem.SONG
++                ) {
++                    event.preventDefault();
++                    playerRef.current.addToQueueByData(
++                        [item as Song],
++                        event.shiftKey ? Play.NEXT : Play.LAST,
++                    );
++                    return;
++                }
++
+                 // Extract rowId from the item
+                 const rowId = internalState.extractRowId(item);
+                 if (!rowId) return;
+diff --git a/src/renderer/components/item-list/item-detail-list/item-detail-list.tsx b/src/renderer/components/item-list/item-detail-list/item-detail-list.tsx
+index 6b693889..14d0dc84 100644
+--- a/src/renderer/components/item-list/item-detail-list/item-detail-list.tsx
++++ b/src/renderer/components/item-list/item-detail-list/item-detail-list.tsx
+@@ -231,6 +231,10 @@ const TrackRow = memo(
+             (e: React.MouseEvent) => {
+                 e.preventDefault();
+                 e.stopPropagation();
++                if (e.altKey && !e.ctrlKey && !e.metaKey) {
++                    playerContext.addToQueueByData([song], e.shiftKey ? Play.NEXT : Play.LAST);
++                    return;
++                }
+                 if (e.ctrlKey || e.metaKey) {
+                     internalState.toggleSelected(song);
+                 } else if (e.shiftKey) {
+@@ -308,7 +312,7 @@ const TrackRow = memo(
+                     internalState.setSelected(onlyThisSelected ? [] : [song]);
+                 }
+             },
+-            [internalState, song],
++            [internalState, playerContext, song],
+         );
+ 
+         const handleClick = useDoubleClick({
+-- 
+2.54.0
+

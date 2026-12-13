@@ -118,6 +118,7 @@ final: prev: {
   feishin = prev.feishin.overrideAttrs (old: {
     patches = (old.patches or []) ++ [
       ../artifacts/patches/feishin-carousel-shadow.patch
+      ../artifacts/patches/feishin-alt-click-queue.patch
     ];
   });
 }
