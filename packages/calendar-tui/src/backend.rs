@@ -19,6 +19,8 @@ pub struct Calendar {
     pub id: String,
     pub name: String,
     pub writable: bool,
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {
@@ -69,6 +71,8 @@ pub struct Cache {
     pub last_full: i64,
     pub last_week: i64,
     pub error: String,
+    #[serde(default)]
+    pub account: String,
 }
 pub fn week(date: NaiveDate) -> NaiveDate {
     date - Duration::days(i64::from(date.weekday().num_days_from_monday()))
@@ -136,6 +140,24 @@ fn write_cache(cache: &Cache) -> Result<()> {
 }
 fn client() -> Result<Client> {
     Ok(Client::builder().timeout(Timeout::from_secs(25)).build()?)
+}
+pub fn account_label(cache: &Cache) -> &str {
+    if cache.account.is_empty() {
+        EMAIL
+    } else {
+        &cache.account
+    }
+}
+fn parse_color(value: &str) -> Option<[u8; 3]> {
+    let value = value.strip_prefix('#')?;
+    if value.len() != 6 || !value.is_ascii() {
+        return None;
+    }
+    Some([
+        u8::from_str_radix(&value[0..2], 16).ok()?,
+        u8::from_str_radix(&value[2..4], 16).ok()?,
+        u8::from_str_radix(&value[4..6], 16).ok()?,
+    ])
 }
 fn token(client: &Client) -> Result<String> {
     let path = PathBuf::from(std::env::var("HOME")?).join(format!(
@@ -276,6 +298,11 @@ fn fetch(cache: &mut Cache, full: bool) -> Result<()> {
         "https://www.googleapis.com/calendar/v3/users/me/calendarList",
         vec![],
     )?;
+    cache.account = calendars
+        .iter()
+        .find(|c| c["primary"] == true)
+        .map(|c| s(c, "id"))
+        .unwrap_or_default();
     let calendars: Vec<Calendar> = calendars
         .into_iter()
         .filter(|c| c["hidden"] != true && c["selected"] != false)
@@ -283,6 +310,7 @@ fn fetch(cache: &mut Cache, full: bool) -> Result<()> {
             id: s(&c, "id"),
             name: s(&c, "summary"),
             writable: matches!(c["accessRole"].as_str(), Some("owner" | "writer")),
+            color: parse_color(&s(&c, "backgroundColor")),
         })
         .collect();
     let mut errors = Vec::new();
@@ -578,6 +606,58 @@ pub fn write_preferences(preferences: &Preferences) -> Result<()> {
     fs::rename(tmp, dir.join("preferences.json"))?;
     Ok(())
 }
+pub fn demo_cache() -> Cache {
+    let today = Local::now().date_naive();
+    let start = week(today);
+    let calendars: Vec<Calendar> = [
+        ("classes", "Classes", [66, 154, 142]),
+        ("work", "Work", [75, 153, 210]),
+        ("personal", "Personal", [164, 121, 177]),
+        ("projects", "Projects", [214, 93, 14]),
+    ]
+    .into_iter()
+    .map(|(id, name, color)| Calendar {
+        id: id.into(),
+        name: name.into(),
+        writable: false,
+        color: Some(color),
+    })
+    .collect();
+    let mut events = Vec::new();
+    for (day, hour, minute, duration, title, cal) in [
+        (0, 9, 0, 60, "Physics", 0),
+        (0, 11, 0, 90, "Team planning", 1),
+        (0, 15, 0, 90, "Project work", 3),
+        (1, 9, 30, 60, "Design review", 1),
+        (1, 11, 0, 60, "Chemistry", 0),
+        (1, 14, 0, 120, "Study group", 0),
+        (2, 9, 0, 60, "Physics", 0),
+        (2, 11, 0, 90, "Office hours", 1),
+        (2, 15, 0, 90, "Project work", 3),
+        (3, 9, 30, 60, "Writing", 0),
+        (3, 13, 0, 90, "Lab meeting", 3),
+        (3, 17, 0, 60, "Dinner", 2),
+        (4, 9, 0, 60, "Physics", 0),
+        (4, 11, 0, 60, "Weekly review", 1),
+        (4, 14, 0, 120, "Project work", 3),
+        (5, 10, 0, 90, "Coffee", 2),
+        (5, 14, 0, 120, "Hike", 2),
+        (6, 11, 0, 60, "Reading", 2),
+    ] {
+        let date = start + Duration::days(day);
+        let begin = Local
+            .from_local_datetime(&date.and_hms_opt(hour, minute, 0).unwrap())
+            .single()
+            .unwrap();
+        events.push(Entry{calendar:calendars[cal].clone(),raw:json!({"id":format!("demo-{}",events.len()),"summary":title,"start":{"dateTime":begin.to_rfc3339()},"end":{"dateTime":(begin+Duration::minutes(duration)).to_rfc3339()}})});
+    }
+    Cache {
+        events,
+        calendars,
+        account: "Demo · fictional events".into(),
+        ..Cache::default()
+    }
+}
 #[cfg(test)]
 mod preference_tests {
     use super::*;
@@ -605,6 +685,7 @@ mod tests {
                 id: "test".into(),
                 name: "Test".into(),
                 writable: true,
+                color: None,
             },
             raw: json!({"id":"x","summary":"Original","start":{"date":"2026-11-01"},"end":{"date":"2026-11-02"}}),
         }
@@ -783,6 +864,7 @@ mod deletion_tests {
                 id: "x".into(),
                 name: "Test".into(),
                 writable: true,
+                color: None,
             },
             raw: json!({"id":"x_20261028","etag":"version","recurringEventId":"series"}),
         };

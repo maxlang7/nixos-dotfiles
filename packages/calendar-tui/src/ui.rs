@@ -1,7 +1,9 @@
 use crate::backend::{self, Cache, Entry, LABELS};
 use anyhow::Result;
 use chrono::{DateTime, Duration, Local, NaiveDate, Timelike};
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
 use ratatui::{prelude::*, widgets::*};
 use serde_json::Value;
 use std::{
@@ -11,49 +13,51 @@ use std::{
 const BG: Color = Color::Rgb(40, 40, 40);
 const PANEL: Color = Color::Rgb(50, 48, 47);
 const TODAY_BG: Color = Color::Rgb(60, 56, 54);
-const FG: Color = Color::Rgb(235, 219, 178);
-const DIM: Color = Color::Rgb(146, 131, 116);
+const TODAY_HEADER: Color = Color::Rgb(80, 73, 69);
+const FG: Color = Color::Rgb(251, 241, 199);
+const DIM: Color = Color::Rgb(213, 196, 161);
 const LINE: Color = Color::Rgb(80, 73, 69);
+const FOCUS_BG: Color = Color::Rgb(102, 92, 84);
 const GOLD: Color = Color::Rgb(250, 189, 47);
 const RED: Color = Color::Rgb(251, 73, 52);
-const TEAL: Color = Color::Rgb(66, 154, 142);
-const BLUE: Color = Color::Rgb(75, 153, 210);
-const ORANGE: Color = Color::Rgb(214, 93, 14);
-const PURPLE: Color = Color::Rgb(164, 121, 177);
-const EVENT_RED: Color = Color::Rgb(204, 36, 29);
-const OLIVE: Color = Color::Rgb(152, 151, 26);
-const AMBER: Color = Color::Rgb(215, 153, 33);
-const COLORS: [Color; 7] = [TEAL, BLUE, ORANGE, PURPLE, EVENT_RED, OLIVE, AMBER];
-fn color(cache: &Cache, id: &str) -> Color {
-    let name = cache
+const BLUE: Color = Color::Rgb(131, 165, 152);
+const GREEN: Color = Color::Rgb(184, 187, 38);
+const COLORS: [[u8; 3]; 7] = [
+    [142, 192, 124],
+    [131, 165, 152],
+    [254, 128, 25],
+    [211, 134, 155],
+    [251, 73, 52],
+    [184, 187, 38],
+    [250, 189, 47],
+];
+
+fn calendar_color(cache: &Cache, id: &str) -> [u8; 3] {
+    if let Some(color) = cache
         .calendars
         .iter()
         .find(|c| c.id == id)
-        .map(|c| c.name.to_lowercase())
-        .unwrap_or_default();
-    match name.as_str() {
-        "fall 2026 classes" => TEAL,
-        "15112" | "15-112 staff f26" => BLUE,
-        "extracirriculars" => ORANGE,
-        "mlanghor@andrew.cmu.edu" | "katy@langhorst.com" | "im sports" | "tutoring" => PURPLE,
-        "sdc buggy raceday 27" | "sdc ultimate - fall 2026" => EVENT_RED,
-        "lab 1 -  start dates" => OLIVE,
-        "lab /tech 1- due dates" => AMBER,
-        "holidays in united states" => OLIVE,
-        _ => {
-            let hash = id.bytes().fold(0usize, |hash, b| {
-                hash.wrapping_mul(31).wrapping_add(usize::from(b))
-            });
-            COLORS[hash % COLORS.len()]
-        }
+        .and_then(|c| c.color)
+    {
+        return color;
     }
+    let hash = id.bytes().fold(0usize, |hash, b| {
+        hash.wrapping_mul(31).wrapping_add(usize::from(b))
+    });
+    COLORS[hash % COLORS.len()]
 }
-fn event_text(color: Color) -> Color {
-    if color == ORANGE || color == EVENT_RED {
-        Color::White
-    } else {
-        Color::Rgb(19, 19, 20)
-    }
+fn tint(base: [u8; 3], color: [u8; 3], percent: u16) -> Color {
+    let channel = |i: usize| {
+        ((u16::from(base[i]) * (100 - percent) + u16::from(color[i]) * percent) / 100) as u8
+    };
+    Color::Rgb(channel(0), channel(1), channel(2))
+}
+fn accent(color: [u8; 3]) -> Color {
+    tint([235, 219, 178], color, 55)
+}
+fn event_background(color: [u8; 3], selected: bool) -> Color {
+    let base = if selected { [67, 60, 51] } else { [43, 40, 37] };
+    tint(base, color, 24)
 }
 fn visible(cache: &Cache, start: NaiveDate) -> Vec<&Entry> {
     let mut entries: Vec<_> = cache
@@ -161,7 +165,7 @@ impl Editor {
 fn draw_editor(frame: &mut Frame, editor: &Editor, cache: &Cache) {
     let area = popup_rect(frame.area());
     frame.render_widget(Clear, area);
-    let c = color(cache, &editor.entry.calendar.id);
+    let c = accent(calendar_color(cache, &editor.entry.calendar.id));
     let title = if editor.saving {
         if editor.deleting {
             " Deleting and verifying… "
@@ -179,6 +183,7 @@ fn draw_editor(frame: &mut Frame, editor: &Editor, cache: &Cache) {
     };
     frame.render_widget(
         Block::bordered()
+            .border_type(BorderType::Rounded)
             .title(title)
             .border_style(Style::default().fg(c))
             .style(Style::default().bg(PANEL).fg(FG)),
@@ -206,13 +211,13 @@ fn draw_editor(frame: &mut Frame, editor: &Editor, cache: &Cache) {
         if editor.deleting {
             format!(
                 "Account: {}\nCalendar: {}",
-                backend::EMAIL,
+                backend::account_label(cache),
                 editor.entry.calendar.name
             )
         } else {
             format!(
                 "{} · {}\n{scope} · {time}",
-                backend::EMAIL,
+                backend::account_label(cache),
                 editor.entry.calendar.name
             )
         },
@@ -252,7 +257,7 @@ fn draw_editor(frame: &mut Frame, editor: &Editor, cache: &Cache) {
                 ));
                 lines.push(Line::styled(
                     format!("+ {}", editor.fields[i]),
-                    Style::default().fg(COLORS[1]),
+                    Style::default().fg(GREEN),
                 ));
                 lines.push(Line::raw(""));
             }
@@ -436,6 +441,63 @@ impl Drop for MouseCapture {
         let _ = crossterm::execute!(std::io::stdout(), event::DisableMouseCapture);
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GridTarget {
+    Event(usize),
+    AllDay(NaiveDate),
+}
+
+fn draw_event(frame: &mut Frame, area: Rect, entry: &Entry, color: [u8; 3], selected: bool) {
+    let style = Style::default()
+        .bg(event_background(color, selected))
+        .fg(FG);
+    frame.render_widget(Clear, area);
+    frame.render_widget(Block::default().style(style), area);
+    let rail = style.fg(if selected { GOLD } else { accent(color) });
+    for y in area.y..area.bottom() {
+        let mark = if selected && y == area.y {
+            "›"
+        } else {
+            "▎"
+        };
+        frame.buffer_mut().set_string(area.x, y, mark, rail);
+    }
+    if area.width == 1 {
+        return;
+    }
+    let width = area.width - 1;
+    let title_height = area.height - u16::from(area.height > 1);
+    let title = if title_height == 1 {
+        clipped(&entry.title(), usize::from(width))
+    } else {
+        entry.title()
+    };
+    frame.render_widget(
+        Paragraph::new(title)
+            .wrap(Wrap { trim: false })
+            .style(style.add_modifier(if selected {
+                Modifier::BOLD
+            } else {
+                Modifier::empty()
+            })),
+        Rect::new(area.x + 1, area.y, width, title_height),
+    );
+    if area.height > 1 {
+        let range = time_range(entry.start().unwrap(), entry.end().unwrap());
+        let range = if Line::raw(range.as_str()).width() > usize::from(width) {
+            range.replace(" AM", "AM").replace(" PM", "PM")
+        } else {
+            range
+        };
+        text(
+            frame,
+            Rect::new(area.x + 1, area.bottom() - 1, width, 1),
+            clipped(&range, usize::from(width)),
+            style.fg(DIM),
+        );
+    }
+}
+
 fn draw_grid(
     frame: &mut Frame,
     area: Rect,
@@ -444,7 +506,7 @@ fn draw_grid(
     start: NaiveDate,
     selected: usize,
     offset: i64,
-) {
+) -> Vec<(Rect, GridTarget)> {
     if area.width < 40 || area.height < 8 {
         text(
             frame,
@@ -452,20 +514,22 @@ fn draw_grid(
             "Enlarge the terminal to see the week grid.",
             Style::default().fg(GOLD),
         );
-        return;
+        return Vec::new();
     }
-    let axis = 8;
+    let mut hits = Vec::new();
+    let axis = 9;
     let usable = area.width - axis;
     let max_all = all_day_rows(entries, start);
     let grid_y = area.y + 1 + max_all + u16::from(max_all > 0);
     let rows = area.bottom().saturating_sub(grid_y).min(48);
     let offset = clamp_offset(offset, rows);
+    let now = Local::now();
     for day in 0..7u16 {
         let x = area.x + axis + usable * day / 7;
         let right = area.x + axis + usable * (day + 1) / 7;
         let width = right - x;
         let date = start + Duration::days(i64::from(day));
-        let today = date == Local::now().date_naive();
+        let today = date == now.date_naive();
         if today {
             frame.render_widget(
                 Block::default().style(Style::default().bg(TODAY_BG)),
@@ -477,7 +541,8 @@ fn draw_grid(
             Rect::new(x, area.y, width, 1),
             format!(" {}", date.format("%a %d")),
             Style::default()
-                .fg(if today { GOLD } else { FG })
+                .bg(if today { TODAY_HEADER } else { PANEL })
+                .fg(if today { BLUE } else { FG })
                 .add_modifier(Modifier::BOLD),
         );
         let all: Vec<_> = entries
@@ -485,41 +550,39 @@ fn draw_grid(
             .enumerate()
             .filter(|(_, e)| e.all_day() && e.overlaps(date, date + Duration::days(1)))
             .collect();
-        let skip = all
-            .iter()
-            .position(|(index, _)| *index == selected)
-            .map(|pos| (pos + 1).saturating_sub(usize::from(max_all)))
-            .unwrap_or(0);
-        for (row, (index, e)) in all.iter().skip(skip).take(usize::from(max_all)).enumerate() {
-            let label = if all.len() > usize::from(max_all)
-                && row + 1 == usize::from(max_all)
-                && *index != selected
-            {
-                format!("+{} all day", all.len() - skip - row)
-            } else {
-                format!(
-                    "{}{}",
-                    if *index == selected { "›" } else { " " },
-                    e.title()
-                )
-            };
+        let overflow = all.len() > usize::from(max_all);
+        let shown = usize::from(max_all) - usize::from(overflow);
+        let skip = if overflow {
+            all.iter()
+                .position(|(index, _)| *index == selected)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        for (row, (index, entry)) in all.iter().skip(skip).take(shown).enumerate() {
+            let rect = Rect::new(x, area.y + 1 + row as u16, width, 1);
+            draw_event(
+                frame,
+                rect,
+                entry,
+                calendar_color(cache, &entry.calendar.id),
+                *index == selected,
+            );
+            hits.push((rect, GridTarget::Event(*index)));
+        }
+        if overflow {
+            let rect = Rect::new(x, area.y + max_all, width, 1);
             text(
                 frame,
-                Rect::new(x, area.y + 1 + row as u16, width.saturating_sub(1), 1),
-                label,
-                Style::default()
-                    .fg(event_text(color(cache, &e.calendar.id)))
-                    .bg(color(cache, &e.calendar.id))
-                    .add_modifier(if *index == selected {
-                        Modifier::BOLD | Modifier::UNDERLINED
-                    } else {
-                        Modifier::empty()
-                    }),
+                rect,
+                format!(" +{} more", all.len() - shown),
+                Style::default().fg(BLUE).bg(PANEL),
             );
+            hits.push((rect, GridTarget::AllDay(date)));
         }
         for row in 0..rows {
             let minute = offset + i64::from(row) * 30;
-            let line = if minute % 60 == 0 { "─" } else { "·" };
+            let line = if minute % 60 == 0 { "─" } else { "" };
             text(
                 frame,
                 Rect::new(x, grid_y + row, width, 1),
@@ -544,65 +607,36 @@ fn draw_grid(
             if bottom <= top {
                 continue;
             }
-            let span = usize::from(width.saturating_sub(1));
+            let span = usize::from(width);
             let left = span * lane / count;
             let right = span * (lane + 1) / count;
             if right <= left {
                 continue;
             }
             let rect = Rect::new(
-                x + 1 + left as u16,
+                x + left as u16,
                 grid_y + top as u16,
                 (right - left) as u16,
                 (bottom - top) as u16,
             );
-            let c = color(cache, &e.calendar.id);
-            let chosen = index == selected;
-            let style = Style::default()
-                .fg(event_text(c))
-                .bg(c)
-                .add_modifier(if chosen {
-                    Modifier::BOLD | Modifier::UNDERLINED
-                } else {
-                    Modifier::empty()
-                });
-            frame.render_widget(Block::default().style(style), rect);
-            let title = format!("{}{}", if chosen { "›" } else { "" }, e.title());
-            let title_height = if rect.height > 1 { rect.height - 1 } else { 1 };
-            let title = if title_height == 1 {
-                clipped(&title, usize::from(rect.width))
-            } else {
-                title
-            };
-            frame.render_widget(
-                Paragraph::new(title)
-                    .wrap(Wrap { trim: false })
-                    .style(style),
-                Rect::new(rect.x, rect.y, rect.width, title_height),
+            draw_event(
+                frame,
+                rect,
+                e,
+                calendar_color(cache, &e.calendar.id),
+                index == selected,
             );
-            if rect.height > 1 {
-                text(
-                    frame,
-                    Rect::new(rect.x, rect.bottom() - 1, rect.width, 1),
-                    {
-                        let range = time_range(e.start().unwrap(), e.end().unwrap());
-                        if Line::raw(range.as_str()).width() > usize::from(rect.width) {
-                            range.replace(" AM", "AM").replace(" PM", "PM")
-                        } else {
-                            range
-                        }
-                    },
-                    style,
-                );
-            }
+            hits.push((rect, GridTarget::Event(index)));
         }
     }
-    text(
-        frame,
-        Rect::new(area.x, area.y + 1, axis, 1),
-        "all",
-        Style::default().fg(DIM),
-    );
+    if max_all > 0 {
+        text(
+            frame,
+            Rect::new(area.x, area.y + 1, axis, 1),
+            "All day",
+            Style::default().fg(DIM),
+        );
+    }
     for row in 0..rows {
         let minute = offset + i64::from(row) * 30;
         if minute >= 1440 {
@@ -612,30 +646,35 @@ fn draw_grid(
             frame,
             Rect::new(area.x, grid_y + row, axis, 1),
             clock_label(minute),
-            Style::default().fg(DIM),
+            Style::default().fg(if minute % 60 == 0 { FG } else { DIM }),
         );
     }
-    let now = Local::now();
     let day = (now.date_naive() - start).num_days();
     let minute = i64::from(now.hour() * 60 + now.minute());
     if (0..7).contains(&day) && minute >= offset && minute < offset + i64::from(rows) * 30 {
-        let x = area.x + axis + usable * (day as u16) / 7;
         text(
             frame,
-            Rect::new(x, grid_y + ((minute - offset) / 30) as u16, 1, 1),
+            Rect::new(
+                area.x + axis - 1,
+                grid_y + ((minute - offset) / 30) as u16,
+                1,
+                1,
+            ),
             "●",
             Style::default().fg(RED),
         );
     }
+    hits
 }
-fn focus(entries: &[&Entry], selected: usize, offset: &mut i64, rows: u16) {
-    if let Some(e) = entries.get(selected).filter(|e| !e.all_day()) {
-        let minute = i64::from(e.start().unwrap().hour() * 60 + e.start().unwrap().minute());
+fn focus(entry: Option<&Entry>, start: NaiveDate, offset: &mut i64, rows: u16) {
+    if let Some(e) = entry.filter(|e| !e.all_day()) {
+        let date = e.start().unwrap().date_naive().max(start);
+        let (minute, end) = e.minute(date);
         let window = i64::from(rows).max(1) * 30;
-        if minute < *offset {
-            *offset = (minute / 60 * 60).max(0);
+        if end <= *offset {
+            *offset = minute / 30 * 30;
         } else if minute >= *offset + window {
-            *offset = ((minute - window + 90) / 60 * 60).clamp(0, 1380);
+            *offset = clamp_offset((minute / 30 + 2) * 30 - window, rows);
         }
     }
 }
@@ -659,21 +698,6 @@ fn clipped(value: &str, width: usize) -> String {
     result.push('…');
     result
 }
-fn calendar_label(name: &str) -> &str {
-    match name.to_lowercase().as_str() {
-        "fall 2026 classes" => "Classes",
-        "15-112 staff f26" => "112 Staff",
-        "extracirriculars" => "Clubs & Lab",
-        "mlanghor@andrew.cmu.edu" => "Personal",
-        "katy@langhorst.com" => "Family",
-        "lab /tech 1- due dates" => "Lab Due",
-        "lab 1 -  start dates" => "Lab Start",
-        "sdc buggy raceday 27" => "SDC Buggy",
-        "sdc ultimate - fall 2026" => "SDC Ultimate",
-        "holidays in united states" => "US Holidays",
-        _ => name,
-    }
-}
 fn body_layout(area: Rect) -> (Rect, Rect) {
     let sidebar_width = if area.width >= 120 { 16 } else { 12 }.min(area.width.saturating_sub(40));
     let body =
@@ -692,7 +716,8 @@ fn calendar_sidebar(
     frame.render_widget(
         Block::default()
             .borders(Borders::LEFT)
-            .border_style(Style::default().fg(LINE)),
+            .border_style(Style::default().fg(LINE))
+            .style(Style::default().bg(PANEL)),
         area,
     );
     let mut lines = vec![
@@ -707,13 +732,16 @@ fn calendar_sidebar(
         .iter()
         .filter(|c| preferences.enabled(&c.id))
     {
-        lines.push(Line::styled(
-            clipped(
-                &format!("● {}", calendar_label(&calendar.name)),
-                usize::from(area.width.saturating_sub(2)),
+        lines.push(Line::from(vec![
+            Span::styled(
+                "● ",
+                Style::default().fg(accent(calendar_color(cache, &calendar.id))),
             ),
-            Style::default().fg(color(cache, &calendar.id)),
-        ));
+            Span::raw(clipped(
+                &calendar.name,
+                usize::from(area.width.saturating_sub(4)),
+            )),
+        ]));
     }
     frame.render_widget(
         Paragraph::new(lines),
@@ -725,14 +753,16 @@ fn calendar_menu(
     cache: &Cache,
     preferences: &backend::Preferences,
     state: &mut ListState,
+    demo: bool,
 ) {
     let area = popup_rect(frame.area());
     frame.render_widget(Clear, area);
     frame.render_widget(
         Block::bordered()
+            .border_type(BorderType::Rounded)
             .title(" Calendars · Space toggle · a all · n none · Esc close ")
             .style(Style::default().bg(PANEL).fg(FG))
-            .border_style(Style::default().fg(GOLD)),
+            .border_style(Style::default().fg(BLUE)),
         area,
     );
     let inner = Rect::new(
@@ -746,24 +776,30 @@ fn calendar_menu(
     let items: Vec<ListItem> = calendars
         .iter()
         .map(|c| {
-            ListItem::new(Line::styled(
-                format!(
-                    "[{}] {}{}",
-                    if preferences.enabled(&c.id) { "x" } else { " " },
-                    c.name,
-                    if c.writable { "" } else { " · read-only" }
+            let enabled = preferences.enabled(&c.id);
+            ListItem::new(Line::from(vec![
+                Span::styled(
+                    if enabled { "[x] " } else { "[ ] " },
+                    Style::default().fg(if enabled {
+                        accent(calendar_color(cache, &c.id))
+                    } else {
+                        DIM
+                    }),
                 ),
-                Style::default().fg(if preferences.enabled(&c.id) {
-                    color(cache, &c.id)
-                } else {
-                    DIM
-                }),
-            ))
+                Span::styled(
+                    c.name.clone(),
+                    Style::default().fg(if enabled { FG } else { DIM }),
+                ),
+                Span::styled(
+                    if c.writable { "" } else { " · read-only" },
+                    Style::default().fg(DIM),
+                ),
+            ]))
         })
         .collect();
     frame.render_stateful_widget(
         List::new(items)
-            .highlight_style(Style::default().bg(LINE))
+            .highlight_style(Style::default().bg(FOCUS_BG).add_modifier(Modifier::BOLD))
             .highlight_symbol("› "),
         Rect::new(
             inner.x,
@@ -776,7 +812,11 @@ fn calendar_menu(
     text(
         frame,
         Rect::new(inner.x, inner.bottom().saturating_sub(2), inner.width, 2),
-        "Saved automatically on this laptop. Hidden calendars stay cached and synced.",
+        if demo {
+            "Demo visibility changes are temporary."
+        } else {
+            "Saved automatically on this laptop. Hidden calendars stay cached and synced."
+        },
         Style::default().fg(DIM),
     );
 }
@@ -790,34 +830,256 @@ fn filtered<'a>(
         .filter(|entry| preferences.enabled(&entry.calendar.id))
         .collect()
 }
-pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
+
+#[derive(Default)]
+struct Selection {
+    index: Option<usize>,
+    key: Option<(String, String)>,
+}
+
+impl Selection {
+    fn select(&mut self, entries: &[&Entry], index: usize) {
+        self.index = (index < entries.len()).then_some(index);
+        self.key = entries.get(index).and_then(|entry| {
+            let id = entry.raw["id"].as_str()?;
+            Some((entry.calendar.id.clone(), id.into()))
+        });
+    }
+
+    fn reconcile(&mut self, entries: &[&Entry]) {
+        let Some(previous) = self.index else {
+            return;
+        };
+        if let Some((calendar, id)) = &self.key {
+            if let Some(index) = entries.iter().position(|entry| {
+                entry.calendar.id == *calendar && entry.raw["id"].as_str() == Some(id.as_str())
+            }) {
+                self.index = Some(index);
+                return;
+            }
+        }
+        self.select(entries, previous.min(entries.len().saturating_sub(1)));
+    }
+}
+
+fn event_at_or_after_now(entries: &[&Entry], now: DateTime<Local>) -> Option<usize> {
+    entries.iter().position(|entry| {
+        !entry.all_day()
+            && entry
+                .start()
+                .is_ok_and(|start| start.date_naive() <= now.date_naive())
+            && entry.end().is_ok_and(|end| end > now)
+    })
+}
+
+struct Agenda {
+    all_day: Option<NaiveDate>,
+    state: ListState,
+}
+
+impl Agenda {
+    fn new(all_day: Option<NaiveDate>, entries: &[&Entry], selected: usize) -> Self {
+        let mut agenda = Self {
+            all_day,
+            state: ListState::default(),
+        };
+        let indices = agenda.indices(entries);
+        agenda.state.select(
+            indices
+                .iter()
+                .position(|&i| i == selected)
+                .or((!indices.is_empty()).then_some(0)),
+        );
+        agenda
+    }
+
+    fn indices(&self, entries: &[&Entry]) -> Vec<usize> {
+        entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| {
+                self.all_day
+                    .is_none_or(|date| {
+                        entry.all_day() && entry.overlaps(date, date + Duration::days(1))
+                    })
+                    .then_some(i)
+            })
+            .collect()
+    }
+
+    fn draw(
+        &mut self,
+        frame: &mut Frame,
+        cache: &Cache,
+        entries: &[&Entry],
+        indices: &[usize],
+    ) -> Rect {
+        let popup = popup_rect(frame.area());
+        frame.render_widget(Clear, popup);
+        let title = self.all_day.map_or_else(
+            || " Week agenda ".to_string(),
+            |date| format!(" All day · {} ", date.format("%a %b %-d")),
+        );
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .title(title)
+            .title_bottom(" ↑/↓ select · Enter or click open · Esc close ")
+            .style(Style::default().bg(PANEL).fg(FG))
+            .border_style(Style::default().fg(BLUE));
+        let area = block.inner(popup);
+        frame.render_widget(block, popup);
+        let items = indices.iter().map(|&i| {
+            let entry = entries[i];
+            let color = accent(calendar_color(cache, &entry.calendar.id));
+            let time = entry_label(entry);
+            ListItem::new(Line::from(vec![
+                Span::styled("● ", Style::default().fg(color)),
+                Span::styled(format!("{time:>24}  "), Style::default().fg(DIM)),
+                Span::raw(entry.title().replace(['\n', '\r'], " ")),
+            ]))
+        });
+        if indices.is_empty() {
+            text(frame, area, " No events", Style::default().fg(DIM));
+        } else {
+            self.state.select(Some(
+                self.state.selected().unwrap_or(0).min(indices.len() - 1),
+            ));
+            frame.render_stateful_widget(
+                List::new(items)
+                    .highlight_symbol("› ")
+                    .highlight_style(Style::default().bg(FOCUS_BG).add_modifier(Modifier::BOLD)),
+                area,
+                &mut self.state,
+            );
+        }
+        area
+    }
+}
+
+fn entry_label(entry: &Entry) -> String {
+    let start = entry.start().unwrap();
+    let range = if entry.all_day() {
+        "All day".to_string()
+    } else {
+        time_range(start, entry.end().unwrap())
+    };
+    format!("{} · {range}", start.format("%a %-d"))
+}
+
+fn draw_header(frame: &mut Frame, area: Rect, start: NaiveDate, freshness: String) {
+    text(
+        frame,
+        area,
+        Line::from(vec![
+            Span::styled(
+                " Calendar  ",
+                Style::default().fg(BLUE).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                "{} – {}  ",
+                start.format("%b %d"),
+                (start + Duration::days(6)).format("%b %d, %Y")
+            )),
+            Span::styled(freshness, Style::default().fg(DIM)),
+        ]),
+        Style::default().bg(PANEL).fg(FG),
+    );
+}
+
+fn draw_footer(frame: &mut Frame, area: Rect, entry: Option<&Entry>, message: &str) {
+    let selection = if !message.is_empty() {
+        Line::styled(format!(" {message}"), Style::default().fg(GOLD))
+    } else if let Some(entry) = entry {
+        Line::from(vec![
+            Span::styled(" › ", Style::default().fg(GOLD)),
+            Span::styled(
+                format!("{}  ", entry_label(entry)),
+                Style::default().fg(DIM),
+            ),
+            Span::styled(
+                entry.title(),
+                Style::default().fg(FG).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("  ·  {}", entry.calendar.name),
+                Style::default().fg(DIM),
+            ),
+        ])
+    } else {
+        Line::styled(" ↓ select an event", Style::default().fg(DIM))
+    };
+    let mut controls = vec![Span::raw(" ")];
+    for (key, action) in [
+        ("Click", " select  "),
+        ("Enter", " open  "),
+        ("Tab", " next  "),
+        ("a", " agenda  "),
+        ("←/→", " week  "),
+        ("c", " calendars  "),
+        ("q", " quit"),
+    ] {
+        controls.push(Span::styled(key, Style::default().fg(BLUE)));
+        controls.push(Span::styled(action, Style::default().fg(DIM)));
+    }
+    text(
+        frame,
+        area,
+        vec![selection, Line::from(controls)],
+        Style::default().bg(PANEL),
+    );
+}
+
+pub fn app(terminal: &mut ratatui::DefaultTerminal, demo: bool) -> Result<()> {
     crossterm::execute!(std::io::stdout(), event::EnableMouseCapture)?;
     let _mouse = MouseCapture;
-    let mut cache = backend::read_cache().unwrap_or_default();
+    let cache_path = if demo {
+        None
+    } else {
+        Some(backend::cache_dir()?.join("events.json"))
+    };
+    let cache_stamp = || {
+        cache_path
+            .as_ref()
+            .and_then(|path| std::fs::metadata(path).ok()?.modified().ok())
+    };
+    let mut stamp = cache_stamp();
+    let mut cache = if demo {
+        backend::demo_cache()
+    } else {
+        backend::read_cache().unwrap_or_default()
+    };
     let mut start = backend::week(Local::now().date_naive());
-    let mut selected = 0;
+    let mut selection = Selection::default();
+    let mut last_click: Option<(Rect, Instant)> = None;
     let mut offset = 7 * 60;
     let (tx, rx) = mpsc::channel::<(&'static str, Result<Cache>)>();
     let sync_tx = tx.clone();
-    std::thread::spawn(move || {
-        let _ = sync_tx.send(("synced", backend::sync(false)));
-    });
-    let mut syncing = true;
+    if !demo {
+        std::thread::spawn(move || {
+            let _ = sync_tx.send(("synced", backend::sync(false)));
+        });
+    }
+    let mut syncing = !demo;
     let mut editor: Option<Editor> = None;
-    let mut preferences = backend::read_preferences()?;
+    let mut preferences = if demo {
+        backend::Preferences::default()
+    } else {
+        backend::read_preferences()?
+    };
     let mut menu: Option<ListState> = None;
+    let mut agenda: Option<Agenda> = None;
     let mut status = String::new();
-    let mut poll = Instant::now();
+    let cache_check_interval = Timeout::from_secs(60);
+    let sync_interval = Timeout::from_secs(300);
+    let mut next_cache_check = Instant::now() + cache_check_interval;
     let mut last_sync = Instant::now();
-    let mut stamp = std::fs::metadata(backend::cache_dir()?.join("events.json"))
-        .and_then(|m| m.modified())
-        .ok();
     loop {
         while let Ok((operation, result)) = rx.try_recv() {
             syncing = false;
             match result {
                 Ok(new) => {
                     cache = new;
+                    last_click = None;
                     status = if operation != "synced" {
                         format!("Event {operation} and verified on Google Calendar")
                     } else {
@@ -839,19 +1101,23 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 }
             }
         }
-        if poll.elapsed() >= Timeout::from_secs(1) {
-            poll = Instant::now();
-            let new_stamp = std::fs::metadata(backend::cache_dir()?.join("events.json"))
-                .and_then(|m| m.modified())
-                .ok();
+        let now = Instant::now();
+        if !demo && now >= next_cache_check {
+            next_cache_check = now + cache_check_interval;
+            let new_stamp = cache_stamp();
             if new_stamp != stamp {
                 if let Ok(new) = backend::read_cache() {
                     cache = new;
+                    stamp = new_stamp;
+                    last_click = None;
                 }
-                stamp = new_stamp;
             }
         }
-        if !syncing && last_sync.elapsed() >= Timeout::from_secs(300) {
+        if !demo
+            && !syncing
+            && !editor.as_ref().is_some_and(|edit| edit.saving)
+            && last_sync.elapsed() >= sync_interval
+        {
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send(("synced", backend::sync(false)));
@@ -859,12 +1125,28 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
             syncing = true;
             last_sync = Instant::now();
         }
+        let now = Local::now();
+        // The grid clock moves in half-hour cells. The live cache ages change once a minute.
+        let seconds = if demo {
+            1800 - (now.minute() % 30) * 60 - now.second()
+        } else {
+            let timestamp = now.timestamp();
+            let week_age = (timestamp - cache.last_week).max(0);
+            let full_age = (timestamp - cache.last_full).max(0);
+            (60 - week_age % 60)
+                .min(60 - full_age % 60)
+                .min(i64::from(60 - now.second())) as u32
+        };
+        let redraw_at = Instant::now() + Timeout::from_secs(u64::from(seconds))
+            - Timeout::from_nanos(u64::from(now.nanosecond()));
         let entries = filtered(&cache, start, &preferences);
-        selected = selected.min(entries.len().saturating_sub(1));
-        offset = clamp_offset(
-            offset,
-            viewport_rows(terminal.size()?.height.saturating_sub(3), &entries, start),
-        );
+        selection.reconcile(&entries);
+        let selected = selection.index.unwrap_or(entries.len());
+        let rows = viewport_rows(terminal.size()?.height.saturating_sub(3), &entries, start);
+        offset = clamp_offset(offset, rows);
+        let agenda_indices = agenda.as_ref().map(|agenda| agenda.indices(&entries));
+        let mut agenda_area = Rect::default();
+        let mut grid_hits = Vec::new();
         terminal.draw(|frame| {
             frame.render_widget(
                 Block::default().style(Style::default().bg(BG).fg(FG)),
@@ -876,7 +1158,9 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 Constraint::Length(2),
             ])
             .split(frame.area());
-            let freshness = if syncing {
+            let freshness = if demo {
+                "demo · read-only".into()
+            } else if syncing {
                 "syncing…".into()
             } else if cache.last_week == 0 {
                 "waiting for first sync".into()
@@ -887,64 +1171,104 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                     (chrono::Utc::now().timestamp() - cache.last_full).max(0) / 60
                 )
             };
-            text(
-                frame,
-                chunks[0],
-                format!(
-                    " CMU · {} – {} · {freshness}",
-                    start.format("%b %d"),
-                    (start + Duration::days(6)).format("%b %d, %Y")
-                ),
-                Style::default().fg(FG),
-            );
+            draw_header(frame, chunks[0], start, freshness);
             let (grid, sidebar) = body_layout(chunks[1]);
-            draw_grid(frame, grid, &entries, &cache, start, selected, offset);
+            grid_hits = draw_grid(frame, grid, &entries, &cache, start, selected, offset);
             calendar_sidebar(frame, sidebar, &cache, &preferences);
-            let message = if !status.is_empty() {
-                status.clone()
+            let message = if status.is_empty() {
+                &cache.error
             } else {
-                cache.error.clone()
+                &status
             };
-            let selected_time = entries
-                .get(selected)
-                .filter(|e| !e.all_day())
-                .map(|e| time_range(e.start().unwrap(), e.end().unwrap()));
-            let footer = if message.is_empty() {
-                format!(
-                    "{}PgUp/PgDn scroll · Home/End day · Del delete · t today · r sync",
-                    selected_time.map(|t| format!("{t} · ")).unwrap_or_default()
-                )
-            } else {
-                message.clone()
-            };
-            text(
-                frame,
-                chunks[2],
-                format!(
-                    "←/→ week · j/k event · wheel scroll · c calendars · Enter edit · q quit\n{}",
-                    footer
-                ),
-                Style::default().fg(if message.is_empty() { DIM } else { GOLD }),
-            );
+            draw_footer(frame, chunks[2], entries.get(selected).copied(), message);
             if let Some(editor) = &editor {
                 draw_editor(frame, editor, &cache);
             }
             if let Some(menu) = menu.as_mut() {
-                calendar_menu(frame, &cache, &preferences, menu);
+                calendar_menu(frame, &cache, &preferences, menu, demo);
+            }
+            if let (Some(agenda), Some(indices)) = (agenda.as_mut(), agenda_indices.as_deref()) {
+                agenda_area = agenda.draw(frame, &cache, &entries, indices);
             }
         })?;
-        if !event::poll(Timeout::from_millis(100))? {
+        let now = Instant::now();
+        let mut wait = redraw_at.saturating_duration_since(now);
+        if !demo {
+            wait = wait.min(next_cache_check.saturating_duration_since(now));
+            if syncing || editor.as_ref().is_some_and(|edit| edit.saving) {
+                // Worker results arrive on a separate channel from terminal events.
+                wait = wait.min(Timeout::from_millis(100));
+            } else {
+                wait = wait.min((last_sync + sync_interval).saturating_duration_since(now));
+            }
+        }
+        if !event::poll(wait)? {
             continue;
         }
-        let key = match event::read()? {
-            Event::Key(key) => key,
+        let input = event::read()?;
+        if let (Some(picker), Some(indices)) = (agenda.as_mut(), agenda_indices.as_deref()) {
+            let current = picker.state.selected().unwrap_or(0);
+            let open = match input {
+                Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
+                    KeyCode::Esc | KeyCode::Char('a') => {
+                        agenda = None;
+                        continue;
+                    }
+                    KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+                        picker
+                            .state
+                            .select(Some((current + 1).min(indices.len().saturating_sub(1))));
+                        None
+                    }
+                    KeyCode::Up | KeyCode::Char('k') | KeyCode::BackTab => {
+                        picker.state.select(Some(current.saturating_sub(1)));
+                        None
+                    }
+                    KeyCode::Enter => indices.get(current),
+                    _ => None,
+                },
+                Event::Mouse(mouse) => match mouse.kind {
+                    MouseEventKind::Down(MouseButton::Left)
+                        if agenda_area.contains(Position::new(mouse.column, mouse.row)) =>
+                    {
+                        let row = picker.state.offset() + usize::from(mouse.row - agenda_area.y);
+                        indices.get(row)
+                    }
+                    MouseEventKind::ScrollUp => {
+                        picker.state.select(Some(current.saturating_sub(3)));
+                        None
+                    }
+                    MouseEventKind::ScrollDown => {
+                        picker
+                            .state
+                            .select(Some((current + 3).min(indices.len().saturating_sub(1))));
+                        None
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(&index) = open {
+                selection.select(&entries, index);
+                focus(Some(entries[index]), start, &mut offset, rows);
+                editor = Some(Editor::new(entries[index].clone()));
+                agenda = None;
+            }
+            continue;
+        }
+        let key = match input {
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                last_click = None;
+                key
+            }
             Event::Mouse(mouse)
                 if matches!(
                     mouse.kind,
-                    event::MouseEventKind::ScrollUp | event::MouseEventKind::ScrollDown
+                    MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
                 ) =>
             {
-                let delta = if mouse.kind == event::MouseEventKind::ScrollUp {
+                last_click = None;
+                let delta = if mouse.kind == MouseEventKind::ScrollUp {
                     -30
                 } else {
                     30
@@ -967,11 +1291,40 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 }
                 continue;
             }
+            Event::Mouse(mouse)
+                if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                    && editor.is_none()
+                    && menu.is_none() =>
+            {
+                let position = Position::new(mouse.column, mouse.row);
+                match grid_hits.iter().find(|(area, _)| area.contains(position)) {
+                    Some((area, GridTarget::Event(index))) => {
+                        let open = *index == selected
+                            && last_click.is_some_and(|(previous, when)| {
+                                previous == *area && when.elapsed() <= Timeout::from_millis(450)
+                            });
+                        selection.select(&entries, *index);
+                        if open {
+                            editor = Some(Editor::new(entries[*index].clone()));
+                            last_click = None;
+                        } else {
+                            last_click = Some((*area, Instant::now()));
+                        }
+                    }
+                    Some((_, GridTarget::AllDay(date))) => {
+                        agenda = Some(Agenda::new(Some(*date), &entries, selected));
+                        last_click = None;
+                    }
+                    None => last_click = None,
+                }
+                continue;
+            }
+            Event::Resize(..) => {
+                last_click = None;
+                continue;
+            }
             _ => continue,
         };
-        if key.kind != KeyEventKind::Press {
-            continue;
-        }
         if let Some(state) = menu.as_mut() {
             let mut calendars: Vec<_> = cache.calendars.iter().collect();
             calendars.sort_by_key(|c| c.name.to_lowercase());
@@ -1007,10 +1360,15 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 _ => {}
             }
             if changed {
+                if demo {
+                    preferences = updated;
+                    selection = Selection::default();
+                    continue;
+                }
                 match backend::write_preferences(&updated) {
                     Ok(()) => {
                         preferences = updated;
-                        selected = 0;
+                        selection = Selection::default();
                         status.clear();
                     }
                     Err(e) => status = format!("Could not save calendar selection: {e:#}"),
@@ -1115,29 +1473,53 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
             }
             continue;
         }
+        let input_now = Local::now();
         match key.code {
             KeyCode::Char('c') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 menu = Some(ListState::default().with_selected(Some(0)))
             }
+            KeyCode::Char('a') if key.modifiers.is_empty() => {
+                agenda = Some(Agenda::new(None, &entries, selected));
+            }
             KeyCode::Char('q') | KeyCode::Esc => break,
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => break,
-            KeyCode::Down | KeyCode::Char('j') => {
-                selected = (selected + 1).min(entries.len().saturating_sub(1));
-                focus(
-                    &entries,
-                    selected,
-                    &mut offset,
-                    viewport_rows(terminal.size()?.height.saturating_sub(3), &entries, start),
-                );
+            KeyCode::Down | KeyCode::Char('j')
+                if selection.index.is_none() && start == backend::week(input_now.date_naive()) =>
+            {
+                let now = input_now;
+                let minute = i64::from(now.hour() * 60 + now.minute()) / 30 * 30;
+                let window = i64::from(rows) * 30;
+                if minute < offset || minute >= offset + window {
+                    offset = clamp_offset(minute - window / 2 / 30 * 30, rows);
+                }
+                if let Some(index) = event_at_or_after_now(&entries, now) {
+                    selection.select(&entries, index);
+                    focus(Some(entries[index]), now.date_naive(), &mut offset, rows);
+                }
             }
-            KeyCode::Up | KeyCode::Char('k') => {
-                selected = selected.saturating_sub(1);
-                focus(
-                    &entries,
-                    selected,
-                    &mut offset,
-                    viewport_rows(terminal.size()?.height.saturating_sub(3), &entries, start),
-                );
+            KeyCode::Down
+            | KeyCode::Char('j')
+            | KeyCode::Up
+            | KeyCode::Char('k')
+            | KeyCode::Tab
+            | KeyCode::BackTab => {
+                let last = entries.len().saturating_sub(1);
+                let next = match key.code {
+                    KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k')
+                        if selection.index.is_none() =>
+                    {
+                        last
+                    }
+                    _ if selection.index.is_none() => 0,
+                    KeyCode::Tab if selected == last => 0,
+                    KeyCode::BackTab if selected == 0 => last,
+                    KeyCode::BackTab | KeyCode::Up | KeyCode::Char('k') => {
+                        selected.saturating_sub(1)
+                    }
+                    _ => (selected + 1).min(last),
+                };
+                selection.select(&entries, next);
+                focus(entries.get(next).copied(), start, &mut offset, rows);
             }
             KeyCode::Home => offset = 0,
             KeyCode::End => offset = 1440,
@@ -1152,13 +1534,13 @@ pub fn app(terminal: &mut ratatui::DefaultTerminal) -> Result<()> {
                 let (a, b) = backend::coverage(Local::now().date_naive());
                 if next + Duration::days(7) > a && next < b {
                     start = next;
-                    selected = 0;
+                    selection = Selection::default();
                     status.clear();
                 } else {
                     status = "End of the four-month cache".into();
                 }
             }
-            KeyCode::Char('r') if !syncing => {
+            KeyCode::Char('r') if !syncing && !demo => {
                 let tx = tx.clone();
                 std::thread::spawn(move || {
                     let _ = tx.send(("synced", backend::sync(true)));
@@ -1246,6 +1628,7 @@ mod tests {
                 id: "x".into(),
                 name: "x".into(),
                 writable: true,
+                color: None,
             },
             raw: serde_json::json!({"summary":"é"}),
         };
@@ -1265,6 +1648,7 @@ mod rendering_tests {
             id: "physics".into(),
             name: "Classes".into(),
             writable: true,
+            color: None,
         };
         let a = backend::midnight(start).unwrap() + Duration::hours(9);
         let e = Entry {
@@ -1358,25 +1742,100 @@ mod rendering_tests {
         assert!(buffer
             .content
             .iter()
-            .any(|cell| cell.bg == color(&cache, "physics")));
+            .any(|cell| cell.bg == event_background(calendar_color(&cache, "physics"), true)));
+        assert!(buffer
+            .content
+            .iter()
+            .any(|cell| cell.symbol() == "›" && cell.fg == GOLD));
     }
+    #[test]
+    fn timed_click_rects_match_scrolled_overlapping_blocks() {
+        let (mut cache, start) = fixture();
+        let mut other = cache.events[0].clone();
+        other.raw["id"] = "other".into();
+        other.raw["summary"] = "Other".into();
+        cache.events.push(other);
+        let entries = visible(&cache, start);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        let mut hits = Vec::new();
+        terminal
+            .draw(|frame| {
+                hits = draw_grid(frame, frame.area(), &entries, &cache, start, 1, 570);
+            })
+            .unwrap();
+        assert_eq!(
+            hits,
+            [
+                (Rect::new(9, 1, 5, 1), GridTarget::Event(0)),
+                (Rect::new(14, 1, 5, 1), GridTarget::Event(1)),
+            ]
+        );
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(9, 1)].symbol(), "▎");
+        assert_eq!(buffer[(14, 1)].symbol(), "›");
+    }
+
+    #[test]
+    fn first_down_skips_past_events_and_other_days() {
+        let (mut cache, start) = fixture();
+        let monday = cache.events[0].start().unwrap();
+        let tuesday = monday + Duration::days(1);
+        let timed = |at: DateTime<Local>| {
+            let mut entry = cache.events[0].clone();
+            entry.raw["start"]["dateTime"] = at.to_rfc3339().into();
+            entry.raw["end"]["dateTime"] = (at + Duration::hours(1)).to_rfc3339().into();
+            entry
+        };
+        cache.events.extend([
+            timed(tuesday),
+            timed(tuesday + Duration::hours(2)),
+            timed(tuesday + Duration::days(1)),
+        ]);
+        let entries = visible(&cache, start);
+        assert_eq!(
+            event_at_or_after_now(&entries, tuesday - Duration::hours(1)),
+            Some(1)
+        );
+        assert_eq!(
+            event_at_or_after_now(&entries, tuesday + Duration::minutes(30)),
+            Some(1)
+        );
+        assert_eq!(
+            event_at_or_after_now(&entries, tuesday + Duration::hours(1)),
+            Some(2)
+        );
+        assert_eq!(
+            event_at_or_after_now(&entries, tuesday + Duration::hours(3)),
+            None
+        );
+    }
+
+    #[test]
+    fn selection_follows_the_event_if_a_sync_inserts_an_earlier_row() {
+        let (mut cache, start) = fixture();
+        let mut selection = Selection::default();
+        selection.select(&visible(&cache, start), 0);
+        let mut incoming = cache.events[0].clone();
+        incoming.raw["id"] = "other".into();
+        incoming.raw["summary"] = "Earlier in order".into();
+        cache.events.push(incoming);
+        let entries = visible(&cache, start);
+        selection.reconcile(&entries);
+        assert_eq!(selection.index, Some(1));
+        assert_eq!(entries[1].raw["id"], "demo");
+    }
+
     #[test]
     fn selected_all_day_event_remains_visible() {
         let (mut cache, start) = fixture();
         let calendar = cache.calendars[0].clone();
         cache.events=(0..6).map(|i|Entry{calendar:calendar.clone(),raw:serde_json::json!({"id":i.to_string(),"summary":format!("All day {i}"),"start":{"date":start.to_string()},"end":{"date":(start+Duration::days(1)).to_string()}})}).collect();
         let mut terminal = Terminal::new(TestBackend::new(140, 38)).unwrap();
+        let mut hits = Vec::new();
+        let entries = visible(&cache, start);
         terminal
             .draw(|frame| {
-                draw_grid(
-                    frame,
-                    frame.area(),
-                    &visible(&cache, start),
-                    &cache,
-                    start,
-                    5,
-                    420,
-                );
+                hits = draw_grid(frame, frame.area(), &entries, &cache, start, 5, 420);
             })
             .unwrap();
         let content = terminal
@@ -1387,5 +1846,116 @@ mod rendering_tests {
             .map(|c| c.symbol())
             .collect::<String>();
         assert!(content.contains("All day 5"));
+        assert!(content.contains("+5 more"));
+        assert!(hits
+            .iter()
+            .any(|(area, target)| area.y == 1 && *target == GridTarget::Event(5)));
+        assert!(hits
+            .iter()
+            .any(|(area, target)| area.y == 2 && *target == GridTarget::AllDay(start)));
+        assert_eq!(
+            Agenda::new(Some(start), &entries, 5).indices(&entries),
+            [0, 1, 2, 3, 4, 5]
+        );
+    }
+}
+
+#[cfg(test)]
+mod demo_preview {
+    use super::*;
+    use ratatui::backend::TestBackend;
+    #[test]
+    fn render_readonly_demo() {
+        let cache = backend::demo_cache();
+        assert!(!cache.events.is_empty());
+        assert!(cache.calendars.iter().all(|c| !c.writable));
+        let start = backend::week(Local::now().date_naive());
+        let entries = visible(&cache, start);
+        let mut terminal = Terminal::new(TestBackend::new(140, 39)).unwrap();
+        terminal
+            .draw(|frame| {
+                frame.render_widget(
+                    Block::default().style(Style::default().bg(BG).fg(FG)),
+                    frame.area(),
+                );
+                draw_header(
+                    frame,
+                    Rect::new(0, 0, 140, 1),
+                    start,
+                    "demo · read-only".into(),
+                );
+                let (grid, sidebar) = body_layout(Rect::new(0, 1, 140, 36));
+                let selected = 1;
+                draw_grid(frame, grid, &entries, &cache, start, selected, 420);
+                calendar_sidebar(frame, sidebar, &cache, &backend::Preferences::default());
+                draw_footer(
+                    frame,
+                    Rect::new(0, 37, 140, 2),
+                    entries.get(selected).copied(),
+                    "",
+                );
+            })
+            .unwrap();
+        let Some(path) = std::env::var_os("CALENDAR_TUI_RENDER_DOCS") else {
+            return;
+        };
+        fn hex(c: Color, default: Color) -> String {
+            match c {
+                Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+                Color::White => "#ffffff".into(),
+                _ => match default {
+                    Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+                    _ => "#282828".into(),
+                },
+            }
+        }
+        fn escape(s: &str) -> String {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        }
+        let buffer = terminal.backend().buffer();
+        let mut svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1260\" height=\"702\" viewBox=\"0 0 1260 702\"><title>Calendar TUI demo with fictional events</title><rect width=\"1260\" height=\"702\" fill=\"{}\"/><g font-family=\"DejaVu Sans Mono,monospace\" font-size=\"14\" xml:space=\"preserve\">", hex(BG, BG));
+        for y in 0..39u16 {
+            let mut x = 0;
+            while x < 140 {
+                let cell = &buffer[(x, y)];
+                let mut end = x + 1;
+                while end < 140
+                    && buffer[(end, y)].bg == cell.bg
+                    && buffer[(end, y)].fg == cell.fg
+                    && buffer[(end, y)].modifier == cell.modifier
+                {
+                    end += 1;
+                }
+                let value = (x..end)
+                    .map(|i| buffer[(i, y)].symbol())
+                    .collect::<String>();
+                svg.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"18\" fill=\"{}\"/>",
+                    x * 9,
+                    y * 18,
+                    (end - x) * 9,
+                    hex(cell.bg, BG)
+                ));
+                if !value.trim().is_empty() {
+                    svg.push_str(&format!(
+                        "<text x=\"{}\" y=\"{}\" fill=\"{}\"{}>{}</text>",
+                        x * 9,
+                        y * 18 + 14,
+                        hex(cell.fg, FG),
+                        if cell.modifier.contains(Modifier::BOLD) {
+                            " font-weight=\"bold\""
+                        } else {
+                            ""
+                        },
+                        escape(&value)
+                    ));
+                }
+                x = end;
+            }
+        }
+        svg.push_str("</g></svg>");
+        std::fs::write(path, svg).unwrap();
     }
 }
