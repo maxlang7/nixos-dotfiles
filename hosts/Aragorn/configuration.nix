@@ -41,6 +41,8 @@
       UMask = "0077";
     };
   };
+  # Prefer the directly connected LAN when its subnet also has a tunnel route.
+  networking.wireguard.interfaces.private-vpn.metric = 1024;
 
   # Keep the Framework airplane key from toggling radios at the kernel level.
   services.udev.extraHwdb = ''
