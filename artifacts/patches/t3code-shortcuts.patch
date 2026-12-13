@@ -170,14 +170,14 @@
    rawModels: ReadonlyArray<ServerProvider["models"][number]>,
 --- a/apps/web/src/modelSelection.test.ts
 +++ b/apps/web/src/modelSelection.test.ts
-@@ -13,6 +13,7 @@
- import { deriveProviderInstanceEntries, NO_PROVIDER_MODEL_SELECTION } from "./providerInstances";
- import {
+@@ -25,6 +25,7 @@
+   defaultModelSelectionsAreMixed,
    getAppModelOptionsForInstance,
+   getCustomModelOptionsByInstance,
+   getTextGenerationModelOptionsByInstance,
 +  nextSelectableModel,
    resolveAppModelSelectionForInstance,
    resolveAppModelSelectionState,
-   resolveEffectiveDefaultModelSelection,
 @@ -69,6 +70,21 @@
  }
  
@@ -214,3 +214,18 @@
    return {
      titleBarStyle: "hidden",
      titleBarOverlay: {
+
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -1572,6 +1572,11 @@
+ 
+   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
+     if (isSidebarNestedLinkClick(event.target)) return;
++    if (event.altKey) {
++      event.preventDefault();
++      copyThreadIdToClipboard(threadRef.threadId, { threadId: threadRef.threadId });
++      return;
++    }
+     const isMac = isMacPlatform(navigator.platform);
+     const isModClick = isMac ? event.metaKey : event.ctrlKey;
+     const threadKey = scopedThreadKey(threadRef);
