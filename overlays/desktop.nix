@@ -77,6 +77,13 @@ final: prev: {
     });
   })).overrideAttrs (old: let
     waitForShutdown = prev.writeShellScript "t3code-wait-for-shutdown" ''
+      # A desktop paired with the background service starts no local server.
+      # The service keeps its ownership lock for its entire lifetime.
+      settings="''${T3CODE_HOME:-$HOME/.t3}/userdata/desktop-settings.json"
+      if ${prev.jq}/bin/jq -e '.localEnvironmentEnabled == false' "$settings" >/dev/null 2>&1; then
+        exit 0
+      fi
+
       # A second invocation should reach Electron immediately while its window
       # is open, so single-instance activation and URL handoff still work.
       if [[ -n "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] &&
