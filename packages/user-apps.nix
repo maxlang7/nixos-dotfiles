@@ -33,5 +33,4 @@
   calendarTui = pkgs.callPackage ./calendar-tui { craneLib = inputs.crane.mkLib pkgs; };
   topspin = pkgs.callPackage ./topspin { };
   blueferry = pkgs.callPackage ./blueferry { };
-  bridge = pkgs.callPackage ./blueferry-beeper { };
 }
