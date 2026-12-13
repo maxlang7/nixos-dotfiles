@@ -34,27 +34,48 @@ final: prev: {
     '';
     meta = prev.codex.meta;
   };
-  t3code = (prev.t3code.override {
+  t3code = (prev.t3code.override (let
     t3code-unwrapped = prev.t3code.unwrapped.overrideAttrs (finalAttrs: old: {
       # Pin the current stable release without updating unrelated packages.
-      version = "0.1.7";
+      version = "0.1.13";
       src = prev.fetchFromGitHub {
         owner = "pingdotgg";
         repo = "t3code";
         tag = "v${finalAttrs.version}";
-        hash = "sha256-oQLmDCDuJPNBsf8MHMD2xhMq+CF6L836/PQesM91Clw=";
+        hash = "sha256-Frk9YQmkR5MrIo0+eMmYqFkit/Y2tf3JkOXy1c6srbs=";
       };
       pnpmDeps = prev.fetchPnpmDeps {
         pnpm = prev.pnpm_12;
         inherit (finalAttrs) pname version src pnpmWorkspaces;
         fetcherVersion = 5;
-        hash = "sha256-o3RujO4r84ncdp75XE6wiiwhbD9DLmZDXgYHjpLCGMA=";
+        hash = "sha256-5ncmrXOIU3sxrB6XaauC/6PPL4YyHaUO62ST1y1O2B8=";
       };
+      # Enable T3 Connect using the upstream public production configuration.
+      postPatch = (old.postPatch or "") + ''
+        cp .env.example .env
+      '';
+      # The prebuilt transcription libraries load Vulkan and the C++ runtime.
+      postFixup = (old.postFixup or "") + ''
+        for program in t3 t3code-desktop; do
+          wrapProgram "$out/bin/$program" \
+            --prefix LD_LIBRARY_PATH : "${prev.lib.makeLibraryPath [ prev.stdenv.cc.cc.lib prev.vulkan-loader ]}"
+        done
+      '';
       patches = (old.patches or []) ++ [
         ../artifacts/patches/t3code-shortcuts.patch
       ];
     });
-  }).overrideAttrs (old: let
+  in {
+    inherit t3code-unwrapped;
+    t3code-resource-monitor = (prev.t3code.resourceMonitor.override {
+      inherit t3code-unwrapped;
+      rustPlatform = prev.rustPlatform // {
+        buildRustPackage = args: prev.rustPlatform.buildRustPackage (args // {
+          cargoHash = "sha256-QartZALjE2BxgfKcV3CJjtG6oSNE/Vcbz2ESx1UrRbk=";
+        });
+      };
+    });
+  })).overrideAttrs (old: let
     waitForShutdown = prev.writeShellScript "t3code-wait-for-shutdown" ''
       # A second invocation should reach Electron immediately while its window
       # is open, so single-instance activation and URL handoff still work.

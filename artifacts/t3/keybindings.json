@@ -1,5 +1,35 @@
 [
   {
+    "key": "mod+shift+d",
+    "command": "composer.dictation",
+    "when": "!terminalFocus"
+  },
+  {
+    "key": "ctrl+alt+[",
+    "command": "terminal.previous",
+    "when": "terminalFocus && !isMac"
+  },
+  {
+    "key": "ctrl+alt+]",
+    "command": "terminal.next",
+    "when": "terminalFocus && !isMac"
+  },
+  {
+    "key": "mod+f",
+    "command": "preview.find",
+    "when": "previewFocus"
+  },
+  {
+    "key": "cmd+shift+[",
+    "command": "terminal.previous",
+    "when": "terminalFocus && isMac"
+  },
+  {
+    "key": "cmd+shift+]",
+    "command": "terminal.next",
+    "when": "terminalFocus && isMac"
+  },
+  {
     "key": "mod+alt+f",
     "command": "composer.toggleFast",
     "when": "!terminalFocus"
@@ -441,5 +471,10 @@
     "key": "mod+alt+e",
     "command": "composer.increaseEffort",
     "when": "!terminalFocus"
+  },
+  {
+    "key": "mod+meta+alt+t",
+    "command": "theme.select",
+    "when": "terminalFocus"
   }
 ]
