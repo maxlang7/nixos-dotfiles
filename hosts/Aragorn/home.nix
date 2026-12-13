@@ -59,8 +59,6 @@ in
   };
   xdg.configFile."bat/config".source = ../../artifacts/bat.conf;
   xdg.configFile."com.github.johnfactotum.Foliate/themes/foliate-gruvbox.json".source = ../../artifacts/foliate-gruvbox.json;
-  # Beeper Desktop watches this file and live-injects it as custom CSS.
-  xdg.configFile."BeeperTexts/custom.css".source = ../../artifacts/beeper/gruvbox.css;
 
   # MsgA writes its own user-level launcher on startup. Its generated Exec line
   # points past the Nix wrapper at the raw static binary, which then crashes

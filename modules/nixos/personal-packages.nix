@@ -71,7 +71,6 @@
       feishin
       yazi
       picard
-      beeper
       codex
       vesktop
       # bluebubbles

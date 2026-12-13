@@ -24,6 +24,24 @@
 
   networking.hostName = hostName;
 
+  systemd.services.chord = {
+    description = "Chord messaging backend";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    path = import ../../artifacts/chord/runtime-packages.nix { inherit pkgs; };
+    environment.CHORD_DISCORD_EXAMPLE = "${pkgs.mautrix-discord.src}/example-config.yaml";
+    unitConfig.RequiresMountsFor = "/home/${user}/Projects/chord";
+    serviceConfig = {
+      User = user;
+      WorkingDirectory = "/home/${user}/Projects/chord";
+      ExecStart = "${pkgs.python3}/bin/python3 scripts/launch-client.py --backend-only --prepared-runtime";
+      Restart = "always";
+      RestartSec = "15s";
+      UMask = "0077";
+    };
+  };
+
   # Keep the Framework airplane key from toggling radios at the kernel level.
   services.udev.extraHwdb = ''
     evdev:input:b0018v32ACp0006*

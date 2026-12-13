@@ -83,9 +83,8 @@
         modules = [
           ./hosts/Aragorn/configuration.nix
           ./modules/nixos/blueferry.nix
-          ./modules/nixos/blueferry-beeper.nix
         ];
-        homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ./modules/home_manager/blueferry-beeper.nix ];
+        homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ];
       };
       Gandalf = mkNixosSystem {
         hostName = "Gandalf";
