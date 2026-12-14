@@ -1,4 +1,12 @@
-{pkgs, pkgs-unstable, lib, user, hostName, ... }:
+{pkgs, pkgs-unstable, lib, config, user, hostName, ... }:
+let
+  keyringCredential = "/var/lib/keyring-unlock/login-password.cred";
+  unlockAtLogin = pkgs.writeShellScript "unlock-login-keyring" ''
+    if [ "$PAM_USER" = ${lib.escapeShellArg user} ]; then
+      exec ${pkgs.systemd}/bin/systemctl start keyring-unlock.service
+    fi
+  '';
+in
 {
   imports =
     [ # Include the results of the hardware scan.
@@ -41,11 +49,68 @@
       UMask = "0077";
     };
   };
+
   # Prefer the directly connected LAN when its subnet also has a tunnel route.
   networking.wireguard.interfaces.private-vpn.metric = 1024;
   networking.firewall.extraCommands = ''
     iptables -A nixos-fw -i private-vpn -s 192.0.2.1/32 -d 192.0.2.1/32 -p tcp --dport 3773 -j nixos-fw-accept
   '';
+
+  # T3 Code encrypts saved server connections with the desktop secret store.
+  services.gnome.gnome-keyring.enable = true;
+  security.pam.services.greetd.enableGnomeKeyring = true;
+
+  # Run after pam_systemd and pam_gnome_keyring, before the desktop starts.
+  security.pam.services.greetd.rules.session.tpm-keyring-unlock = {
+    order = config.security.pam.services.greetd.rules.session.gnome_keyring.order + 1;
+    control = "optional";
+    modulePath = "${pkgs.pam}/lib/security/pam_exec.so";
+    args = [ "type=open_session" "quiet" "${unlockAtLogin}" ];
+  };
+
+  users.users.${user}.packages = [
+    (pkgs.writeShellApplication {
+      name = "enroll-keyring-unlock";
+      runtimeInputs = [ pkgs.coreutils pkgs.systemd ];
+      text = ''
+        if [[ $EUID != 0 ]]; then
+          echo "Run sudo \$(command -v enroll-keyring-unlock) from a local terminal." >&2
+          exit 1
+        fi
+        umask 077
+        install -d -m 0700 "$(dirname ${keyringCredential})"
+        credential=$(mktemp ${keyringCredential}.XXXXXX)
+        trap 'rm -f -- "$credential"' EXIT
+        read -rsp 'Current Login keyring password: ' password
+        printf '\n' >&2
+        [[ -n $password ]]
+        printf '%s' "$password" | systemd-creds encrypt --with-key=tpm2 \
+          --name=login-password - - > "$credential"
+        unset password
+        mv -T -- "$credential" ${keyringCredential}
+        systemctl start keyring-unlock.service
+      '';
+    })
+  ];
+
+  systemd.services.keyring-unlock = {
+    description = "Unlock the login keyring with a TPM-backed credential";
+    unitConfig.ConditionPathExists = keyringCredential;
+    serviceConfig = {
+      Type = "oneshot";
+      User = user;
+      TimeoutStartSec = "5s";
+      LoadCredentialEncrypted = "login-password:${keyringCredential}";
+      ExecStart = pkgs.writeShellScript "keyring-unlock-service" ''
+        export XDG_RUNTIME_DIR="/run/user/$(${pkgs.coreutils}/bin/id -u)"
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+        test -S "$XDG_RUNTIME_DIR/keyring/control" || exit 1
+        exec ${pkgs.gnome-keyring}/bin/gnome-keyring-daemon --unlock --components=secrets \
+          < "$CREDENTIALS_DIRECTORY/login-password"
+      '';
+      StandardOutput = "null";
+    };
+  };
 
   # Keep the Framework airplane key from toggling radios at the kernel level.
   services.udev.extraHwdb = ''
