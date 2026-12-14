@@ -5,6 +5,12 @@
     enableCompletion = true;
     autosuggestion.enable = true;
 
+    initContent = ''
+      if [[ $TERM_PROGRAM == ghostty ]]; then
+        PROMPT='%F{green}%n%f@%m:%F{blue}%~%f/ > '
+      fi
+    '';
+
     history = {
       append = true;
       extended = true;
