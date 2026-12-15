@@ -17,8 +17,7 @@
     // "custom/timer",
     "custom/codex-usage-cmu",
     "custom/grok-usage",
-    "custom/capture",
-    "custom/keyboard-remap"
+    "custom/capture"
     // "mpris"
   ],
   "modules-center": ["clock#2", "clock#1", "clock#3", "custom/run-streak"],
@@ -51,14 +50,6 @@
     "tooltip": true,
     "tooltip-format": "Record screen, window, microphone, or application audio",
     "on-click": "popup-launch recorder 1000 700 capture-select"
-  },
-  "custom/keyboard-remap": {
-    "exec": "/etc/nixos/artifacts/scripts/keyboard-remap-toggle.sh status",
-    "return-type": "json",
-    "interval": 2,
-    "format": "<span size='120%'>{}</span>",
-    "tooltip": true,
-    "on-click": "/etc/nixos/artifacts/scripts/keyboard-remap-toggle.sh toggle"
   },
   // "custom/tree": {
   //    "format": "󰐅",
