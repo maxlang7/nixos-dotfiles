@@ -63,6 +63,7 @@ final: prev: {
       '';
       patches = (old.patches or []) ++ [
         ../artifacts/patches/t3code-shortcuts.patch
+        ../artifacts/patches/t3code-notification-workspace.patch
       ];
     });
   in {
@@ -76,6 +77,25 @@ final: prev: {
       };
     });
   })).overrideAttrs (old: let
+    revealWorkspace = prev.writeShellScript "t3code-reveal-workspace" ''
+      set -euo pipefail
+      if [[ -z "''${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        HYPRLAND_INSTANCE_SIGNATURE="$(hyprctl instances -j | ${prev.jq}/bin/jq -er '
+          select(length == 1) | .[0].instance
+        ')"
+        export HYPRLAND_INSTANCE_SIGNATURE
+      fi
+      workspace=special:t3code
+      address="$(hyprctl -j clients | ${prev.jq}/bin/jq -er --arg workspace "$workspace" '
+        first(.[] | select(.mapped and .class == "com.t3tools.T3Code" and .workspace.name == $workspace) | .address)
+      ')"
+      if ! hyprctl -j monitors | ${prev.jq}/bin/jq -e --arg workspace "$workspace" '
+        any(.[]; .specialWorkspace.name == $workspace)
+      ' >/dev/null; then
+        hyprctl dispatch togglespecialworkspace t3code >/dev/null
+      fi
+      hyprctl dispatch focuswindow "address:$address" >/dev/null
+    '';
     waitForShutdown = prev.writeShellScript "t3code-wait-for-shutdown" ''
       # A desktop paired with the background service starts no local server.
       # The service keeps its ownership lock for its entire lifetime.
@@ -107,6 +127,7 @@ final: prev: {
       mv "$out/bin/t3code-desktop" "$out/bin/.t3code-desktop-before-shutdown-guard"
       printf '%s\n' \
         '#!${prev.runtimeShell}' \
+        'export T3CODE_REVEAL_WORKSPACE=${revealWorkspace}' \
         '${waitForShutdown}' \
         "exec \"$out/bin/.t3code-desktop-before-shutdown-guard\" \"\$@\"" \
         > "$out/bin/t3code-desktop"
@@ -119,6 +140,7 @@ final: prev: {
     patches = (old.patches or []) ++ [
       ../artifacts/patches/feishin-carousel-shadow.patch
       ../artifacts/patches/feishin-alt-click-queue.patch
+      ../artifacts/patches/feishin-player-hotkeys.patch
     ];
   });
 }

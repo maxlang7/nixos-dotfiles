@@ -1,0 +1,19 @@
+--- a/apps/desktop/src/ipc/methods/window.ts
++++ b/apps/desktop/src/ipc/methods/window.ts
+@@ -1,3 +1,4 @@
++import { execFile } from "node:child_process";
+ import {
+   ContextMenuItemSchema,
+   ContextMenuSource,
+@@ -516,7 +517,11 @@
+       return;
+     }
+     yield* electronWindow.reveal(window.value);
++    const revealWorkspace = process.env.T3CODE_REVEAL_WORKSPACE;
++    if (revealWorkspace) {
++      execFile(revealWorkspace, [], { timeout: 3000 }, () => {});
++    }
+   }),
+ });
+ 
+ const htmlFullscreenStates = new WeakMap<

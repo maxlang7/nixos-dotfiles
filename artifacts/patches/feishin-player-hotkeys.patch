@@ -1,0 +1,153 @@
+Default player shortcuts: l shows lyrics, r toggles repeat, s toggles shuffle.
+
+The installed app is nixpkgs feishin. Saved settings keep a custom repeat or
+shuffle shortcut. Empty ones pick up r and s on the next launch.
+
+hunks 5
+diff --git a/src/renderer/store/settings.store.ts b/src/renderer/store/settings.store.ts
+--- a/src/renderer/store/settings.store.ts
++++ b/src/renderer/store/settings.store.ts
+@@ -168,6 +168,7 @@
+     'skipBackward',
+     'skipForward',
+     'stop',
++    'showLyrics',
+     'toggleFullscreenPlayer',
+     'toggleQueue',
+     'toggleRepeat',
+@@ -943,6 +944,7 @@
+     RATE_3 = 'rate3',
+     RATE_4 = 'rate4',
+     RATE_5 = 'rate5',
++    SHOW_LYRICS = 'showLyrics',
+     SHUFFLE = 'toggleShuffle',
+     SKIP_BACKWARD = 'skipBackward',
+     SKIP_FORWARD = 'skipForward',
+@@ -1472,11 +1474,12 @@
+             rate5: { allowGlobal: true, hotkey: '', isGlobal: false },
+             skipBackward: { allowGlobal: true, hotkey: '', isGlobal: false },
+             skipForward: { allowGlobal: true, hotkey: '', isGlobal: false },
++            showLyrics: { allowGlobal: false, hotkey: 'l', isGlobal: false },
+             stop: { allowGlobal: true, hotkey: '', isGlobal: false },
+             toggleFullscreenPlayer: { allowGlobal: false, hotkey: '', isGlobal: false },
+             toggleQueue: { allowGlobal: false, hotkey: '', isGlobal: false },
+-            toggleRepeat: { allowGlobal: true, hotkey: '', isGlobal: false },
+-            toggleShuffle: { allowGlobal: true, hotkey: '', isGlobal: false },
++            toggleRepeat: { allowGlobal: true, hotkey: 'r', isGlobal: false },
++            toggleShuffle: { allowGlobal: true, hotkey: 's', isGlobal: false },
+             volumeDown: { allowGlobal: true, hotkey: '', isGlobal: false },
+             volumeMute: { allowGlobal: true, hotkey: '', isGlobal: false },
+             volumeUp: { allowGlobal: true, hotkey: '', isGlobal: false },
+@@ -2931,10 +2934,31 @@
+                     });
+                 }
+ 
++                if (version < 35) {
++                    const bindings = state.hotkeys?.bindings;
++                    if (bindings) {
++                        if (!bindings.showLyrics) {
++                            bindings.showLyrics = {
++                                allowGlobal: false,
++                                hotkey: 'l',
++                                isGlobal: false,
++                            };
++                        }
++
++                        if (bindings.toggleRepeat && !bindings.toggleRepeat.hotkey) {
++                            bindings.toggleRepeat.hotkey = 'r';
++                        }
++
++                        if (bindings.toggleShuffle && !bindings.toggleShuffle.hotkey) {
++                            bindings.toggleShuffle.hotkey = 's';
++                        }
++                    }
++                }
++
+                 return persistedState;
+             },
+             name: 'store_settings',
+-            version: 34,
++            version: 35,
+         },
+     ),
+ );
+diff --git a/src/renderer/features/player/components/right-controls.tsx b/src/renderer/features/player/components/right-controls.tsx
+--- a/src/renderer/features/player/components/right-controls.tsx
++++ b/src/renderer/features/player/components/right-controls.tsx
+@@ -389,6 +389,19 @@
+     const activeTab = useFullScreenPlayerStore((state) => state.activeTab);
+     const { setStore } = useFullScreenPlayerStoreActions();
+     const { expanded: isFullScreenPlayerExpanded } = useFullScreenPlayerStore();
++    const { bindings } = useHotkeySettings();
++
++    const showLyrics = () => {
++        const { activeTab: currentTab, expanded } = useFullScreenPlayerStore.getState();
++        if (!expanded) {
++            setStore({ activeTab: 'lyrics' });
++            setFullScreenPlayerStore({ expanded: true });
++        } else {
++            setStore({ activeTab: currentTab === 'lyrics' ? '' : 'lyrics' });
++        }
++    };
++
++    useHotkeys([[bindings.showLyrics.isGlobal ? '' : bindings.showLyrics.hotkey, showLyrics]]);
+ 
+     return (
+         <ActionIcon
+@@ -399,12 +412,7 @@
+             }}
+             onClick={(e) => {
+                 e.stopPropagation();
+-                if (!isFullScreenPlayerExpanded) {
+-                    setStore({ activeTab: 'lyrics' });
+-                    setFullScreenPlayerStore({ expanded: true });
+-                } else {
+-                    setStore({ activeTab: activeTab === 'lyrics' ? '' : 'lyrics' });
+-                }
++                showLyrics();
+             }}
+             role="button"
+             size="sm"
+diff --git a/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx b/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
+--- a/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
++++ b/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
+@@ -86,6 +86,7 @@
+     rate3: i18n.t('setting.hotkey', { context: 'rate3' }),
+     rate4: i18n.t('setting.hotkey', { context: 'rate4' }),
+     rate5: i18n.t('setting.hotkey', { context: 'rate5' }),
++    showLyrics: i18n.t('setting.hotkey', { context: 'showLyrics' }),
+     skipBackward: i18n.t('setting.hotkey', {
+         context: 'skipBackward',
+     }),
+diff --git a/src/i18n/locales/en.json b/src/i18n/locales/en.json
+--- a/src/i18n/locales/en.json
++++ b/src/i18n/locales/en.json
+@@ -1030,6 +1030,7 @@
+         "hotkey_rate3": "Rating 3 stars",
+         "hotkey_rate4": "Rating 4 stars",
+         "hotkey_rate5": "Rating 5 stars",
++        "hotkey_showLyrics": "Show lyrics",
+         "hotkey_skipBackward": "Skip backward",
+         "hotkey_skipForward": "Skip forward",
+         "hotkey_toggleCurrentSongFavorite": "Toggle $t(common.currentSong) favorite",
+diff --git a/src/main/index.ts b/src/main/index.ts
+--- a/src/main/index.ts
++++ b/src/main/index.ts
+@@ -1028,13 +1028,15 @@
+                 data[shortcut as BindingActions].hotkey &&
+                 data[shortcut as BindingActions].hotkey !== '';
+ 
+-            if (isGlobalHotkey && isValidHotkey) {
++            const runHotkey = HOTKEY_ACTIONS[shortcut as BindingActions];
++
++            if (isGlobalHotkey && isValidHotkey && runHotkey) {
+                 const accelerator = hotkeyToElectronAccelerator(
+                     data[shortcut as BindingActions].hotkey,
+                 );
+ 
+                 globalShortcut.register(accelerator, () => {
+-                    HOTKEY_ACTIONS[shortcut as BindingActions]();
++                    runHotkey();
+                 });
+             }
+         }
