@@ -6,7 +6,7 @@ function allowed(url) {
       return /^\/r\/[^/]+\/comments\/[a-z0-9]+(?:\/|$)/i.test(pathname);
     }
     if (hostname === 'instagram.com' || hostname.endsWith('.instagram.com')) {
-      return /^\/(?:p|reel|tv)\/[a-z0-9_-]+(?:\/|$)/i.test(pathname) ||
+      return /^\/(?:p|reels?|tv)\/[a-z0-9_-]+(?:\/|$)/i.test(pathname) ||
         /^\/(?:accounts\/login|challenge)(?:\/|$)/.test(pathname);
     }
   } catch { /* Invalid URLs are blocked. */ }

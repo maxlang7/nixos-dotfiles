@@ -51,7 +51,7 @@
       "type": "allow"
     },
     "condition": {
-      "regexFilter": "^https?://([^/]+\\.)?instagram\\.com(:[0-9]+)?/(p|reel|tv)/[a-zA-Z0-9_-]+(/|[?#]|$)",
+      "regexFilter": "^https?://([^/]+\\.)?instagram\\.com(:[0-9]+)?/(p|reels?|tv)/[a-zA-Z0-9_-]+(/|[?#]|$)",
       "resourceTypes": [
         "main_frame"
       ]
