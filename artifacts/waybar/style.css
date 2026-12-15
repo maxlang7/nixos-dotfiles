@@ -81,7 +81,6 @@ window#waybar {
 #custom-codex-usage-cmu,
 #custom-grok-usage,
 #custom-capture,
-#custom-keyboard-remap,
 #clock,
 #custom-run-streak {
     margin-left: 7px;
@@ -127,12 +126,4 @@ window#waybar {
     color: #b16286;
     margin-top: 2px;
     margin-right: 10px;
-}
-
-#custom-keyboard-remap.enabled {
-    color: #b8bb26;
-}
-
-#custom-keyboard-remap.disabled {
-    color: #928374;
 }
