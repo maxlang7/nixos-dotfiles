@@ -146,6 +146,18 @@ in
     # Bootloader.
   boot.loader.systemd-boot.enable = true;  boot.loader.efi.canTouchEfiVariables = true;
 
+  # Pinned, independently built recovery system. Keep the normal default boot.
+  boot.loader.systemd-boot.extraInstallCommands = ''
+    ${pkgs.coreutils}/bin/install -Dm644 /nix/store/0cfpx4lg0gjljxddwmzszpdpmh5kv8kq-nixos-system-Aragorn-fallback-26.05.20261213.5a607ee/kernel /boot/EFI/aragorn-fallback/linux.efi
+    ${pkgs.coreutils}/bin/install -Dm644 /nix/store/0cfpx4lg0gjljxddwmzszpdpmh5kv8kq-nixos-system-Aragorn-fallback-26.05.20261213.5a607ee/initrd /boot/EFI/aragorn-fallback/initrd
+  '';
+  boot.loader.systemd-boot.extraEntries."aragorn-fallback.conf" = ''
+    title Aragorn fallback (Linux 7.3.8)
+    linux /EFI/aragorn-fallback/linux.efi
+    initrd /EFI/aragorn-fallback/initrd
+    options init=/nix/store/0cfpx4lg0gjljxddwmzszpdpmh5kv8kq-nixos-system-Aragorn-fallback-26.05.20261213.5a607ee/init root=fstab loglevel=4 lsm=landlock,yama,bpf
+  '';
+
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
   environment.sessionVariables = {

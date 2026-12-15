@@ -1,6 +1,17 @@
-{ pkgs, pkgs-unstable, user, ... }:
+{ pkgs, pkgs-unstable, pkgs-current, user, fallback ? false, ... }:
 {
-  users.users.${user}.packages =
+  users.users.${user}.packages = if fallback then
+    (with pkgs; [
+      kitty (callPackage ../../packages/audio-select {})
+      (callPackage ../../packages/capture-select {})
+      (callPackage ../../packages/popup-launch {})
+      mpv nemo-with-extensions sops yubikey-manager ghostty
+      python314 btop imv zip bitwarden-desktop google-chrome
+      ffmpeg imagemagick gh rclone claude-code yt-dlp-light feishin yazi codex
+      pkgs-current.t3code
+      (callPackage ../../packages/opencode { pkgs-unstable = pkgs; })
+    ])
+  else
       (with pkgs; [
         kitty
         (pkgs.callPackage ../../packages/audio-select {})
@@ -49,7 +60,6 @@
         imv
         zip
         nix-search-tv
-        at
         parted
         bitwarden-desktop
         zathura
