@@ -1,4 +1,9 @@
 final: prev: {
+  remnote = if prev.remnote.version == "1.30.15" then prev.remnote.override {
+    fetchurl = args: prev.fetchurl (args // {
+      hash = "sha256-uXI9A85kwkYKrk5FqIhf+KyM6yCG6AvzG9AAe0Lot9Y=";
+    });
+  } else prev.remnote;
   grok-build = prev.grok-build.overrideAttrs (old: {
     version = "1.0.112";
     src = prev.fetchurl {
