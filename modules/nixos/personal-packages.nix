@@ -87,7 +87,7 @@
       lunar-client
       obsidian
       remnote
-      kiro-fhs
+      # kiro-fhs
       ffmpeg
       imagemagick
       gh
