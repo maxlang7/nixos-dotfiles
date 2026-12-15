@@ -7,7 +7,7 @@
 
     initContent = ''
       if [[ $TERM_PROGRAM == ghostty ]]; then
-        PROMPT='%F{green}%n%f@%m:%F{blue}%~%f/ > '
+        PROMPT='%n@%F{red}%m%f:%~/ > '
       fi
     '';
 

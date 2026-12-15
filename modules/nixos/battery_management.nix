@@ -1,4 +1,4 @@
-{ config, ... }:
+{ ... }:
 {
   imports =
     [ # Include the results of the hardware scan.
@@ -25,9 +25,10 @@
   services.tlp = {
     enable = true;
     settings = {
-      # CPU settings
-      CPU_BOOST_ON_AC = if config.networking.hostName == "Aragorn" then 0 else 1;
-      CPU_BOOST_ON_BAT = 0;
+      # CPU settings. Boost stays on. The old Aragorn override capped the
+      # Ultra 5 325 at its 2.1 GHz base, which made bursts take longer.
+      CPU_BOOST_ON_AC = 1;
+      CPU_BOOST_ON_BAT = 1;
       CPU_SCALING_GOVERNOR_ON_AC = "performance"; # Performance governor on AC
       CPU_SCALING_GOVERNOR_ON_BAT = "powersave";   # Powersave governor on battery
 
