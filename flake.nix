@@ -32,8 +32,9 @@
   }: let
     system = "x86_64-linux";
     user = "maxlang";
-    mkNixosSystem = { hostName, modules, homeModules }: let
-      pkgs-unstable = import nixpkgs-unstable {
+    mkNixosSystem = { hostName, modules, homeModules, fallback ? false }: let
+      pkgs-current = import nixpkgs-unstable { inherit system; config.allowUnfree = true; };
+      pkgs-unstable = import (if fallback then nixpkgs else nixpkgs-unstable) {
         inherit system;
         config.allowUnfree = true;
         # Local package pins and patches. Patch files live in artifacts/patches/.
@@ -46,7 +47,7 @@
       nixpkgs.lib.nixosSystem {
         inherit system;
         specialArgs = {
-          inherit pkgs-unstable inputs user hostName;
+          inherit pkgs-unstable pkgs-current inputs user hostName fallback;
         };
         modules = modules ++ [
           home-manager.nixosModules.home-manager
@@ -82,6 +83,16 @@
         hostName = "Aragorn";
         modules = [
           ./hosts/Aragorn/configuration.nix
+          ./modules/nixos/blueferry.nix
+        ];
+        homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ];
+      };
+      Aragorn-fallback = mkNixosSystem {
+        hostName = "Aragorn";
+        fallback = true;
+        modules = [
+          ./hosts/Aragorn/configuration.nix
+          ./hosts/Aragorn/fallback.nix
           ./modules/nixos/blueferry.nix
         ];
         homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ];
