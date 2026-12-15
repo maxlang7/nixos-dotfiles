@@ -1,0 +1,64 @@
+{
+  "manifest_version": 3,
+  "name": "Direct Link Reader",
+  "version": "1.1.0",
+  "description": "Open Reddit threads and Instagram posts without feeds.",
+  "permissions": [
+    "declarativeNetRequest",
+    "webNavigation",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.reddit.com/*",
+    "*://redd.it/*",
+    "*://*.instagram.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "navigation",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.reddit.com/*"
+      ],
+      "css": [
+        "reader.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.instagram.com/*"
+      ],
+      "css": [
+        "instagram.css"
+      ],
+      "js": [
+        "instagram.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html"
+      ],
+      "matches": [
+        "*://*.reddit.com/*",
+        "*://redd.it/*",
+        "*://*.instagram.com/*"
+      ]
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArJkK2Ys1f7XojSA/FCI2X534Sljm/WGsO3VVLDoQe2Kh5wdatW5wPKxg1ThbLatMmFoMSFi2LeuLmnjtlRT3l2aJI4EhTVXlltHc8CA4bN8oWubVgZy9Dghs1Vn3MmXL0+5IU92WNg8GXs0ctRWuwU0QjJWb/Oa7e0GRCP43JivXoBuxboREkC6IUBeNe09Xq9UWLlsQx5pCZZYgxqgR7qn8d8KcJWUcGhWZGTM4qqXGKQdH8sLLJH8mjKU8WQJpWIcZ6FT+oHdNPvK/fUCCTD8p1h1Y+hUEGqEVmISsS2P2ehTOvvynImYjnHx3Kby4Noo1W0rHyHNar5AM9hjVvQIDAQAB"
+}

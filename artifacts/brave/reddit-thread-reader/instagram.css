@@ -1,0 +1,5 @@
+/* Suppress navigation and suggested content around a directly linked post. */
+nav, header, aside, [role="navigation"],
+a[href^="/explore"], a[href^="/reels"], a[href^="/stories"] {
+  display: none !important;
+}

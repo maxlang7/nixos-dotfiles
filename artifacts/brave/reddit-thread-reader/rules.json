@@ -1,0 +1,73 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://([^/]+\\.)?reddit\\.com(:[0-9]+)?(/|$)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "regexFilter": "^https?://([^/]+\\.)?reddit\\.com(:[0-9]+)?/r/[^/?#]+/comments/[a-zA-Z0-9]+(/|[?#]|$)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/blocked.html"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://([^/]+\\.)?instagram\\.com(:[0-9]+)?(/|$)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "regexFilter": "^https?://([^/]+\\.)?instagram\\.com(:[0-9]+)?/(p|reel|tv)/[a-zA-Z0-9_-]+(/|[?#]|$)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 2,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "regexFilter": "^https?://([^/]+\\.)?instagram\\.com(:[0-9]+)?/(accounts/login|challenge)(/|[?#]|$)",
+      "resourceTypes": [
+        "main_frame"
+      ]
+    }
+  }
+]
