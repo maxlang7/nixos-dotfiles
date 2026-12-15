@@ -25,6 +25,7 @@
     "custom/network",
     "custom/bluetooth",
     "pulseaudio",
+    "memory",
     "cpu",
     "custom/battery"
   ],
@@ -109,7 +110,7 @@
     "on-click-right": "/etc/nixos/artifacts/scripts/notification-toggle.sh history",
     "interval": 5,
     "signal": 11,
-    "format": "<span size='165%' rise='-0.5pt'>{}</span>",
+    "format": "<span size='120%' rise='-0.5pt'>{}</span>",
     "return-type": "json",
     "tooltip": true
   },
@@ -191,7 +192,13 @@
       "default": ["<span size='150%' rise='-0.5pt'></span>", "<span size='150%' rise='-0.5pt'></span>"]
     },
     "on-click": "popup-launch audio 1000 700 audio-select audio",
-    "on-click-right": "popup-launch audio 1000 700 audio-select audio"
+    "on-click-right": "audio-select cycle-output"
+  },
+  "memory": {
+    "interval": 5,
+    "format": "Mem {}%",
+    "on-click": "popup-launch btop 1200 760 btop",
+    "on-click-right": "popup-launch htop 1200 760 htop"
   },
   "cpu": {
     "interval": 5,

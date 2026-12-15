@@ -89,6 +89,7 @@ window#waybar {
 #bluetooth,
 #custom-bluetooth,
 #pulseaudio,
+#memory,
 #cpu,
 #custom-battery {
     margin-left: 9px;
@@ -116,6 +117,10 @@ window#waybar {
 
 #pulseaudio {
     color: #d79921;
+}
+
+#memory {
+    color: #98971a;
 }
 
 #cpu {
