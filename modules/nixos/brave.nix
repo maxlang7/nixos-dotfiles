@@ -37,7 +37,6 @@ let
 
   policies = {
     ExtensionInstallForcelist = forcelist;
-    URLBlocklist = [ "instagram.com" "reddit.com" ];
   };
 in
 {

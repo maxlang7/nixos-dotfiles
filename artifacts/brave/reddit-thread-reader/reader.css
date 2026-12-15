@@ -1,0 +1,13 @@
+/* Hide feeds and recommendations while retaining the post and its comments. */
+shreddit-app faceplate-tracker[source="post_recommendations"],
+shreddit-app shreddit-post[is-recommendation],
+shreddit-app shreddit-async-loader[bundlename*="recommend"],
+shreddit-app [data-testid="post-recommendations"],
+shreddit-app [data-testid="right-sidebar"],
+shreddit-app #right-sidebar-container,
+shreddit-app reddit-recent-pages,
+shreddit-app reddit-sidebar,
+shreddit-app shreddit-sidebar,
+.related-listing,
+.organic-listing,
+.side { display: none !important; }

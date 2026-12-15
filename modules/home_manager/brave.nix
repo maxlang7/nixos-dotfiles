@@ -2,6 +2,8 @@
 let
   braveDir = "${config.home.homeDirectory}/.config/BraveSoftware/Brave-Browser";
   profile = "${braveDir}/Default";
+  redditThreadReaderSource = ../../artifacts/brave/reddit-thread-reader;
+  redditThreadReader = "${config.home.homeDirectory}/.local/share/reddit-thread-reader";
   bookmarksSnapshot = ../../artifacts/brave/Bookmarks.json;
 
   # pkgs-unstable.brave no longer exposes `.override`, which
@@ -13,7 +15,8 @@ let
     nativeBuildInputs = [ pkgs-unstable.makeWrapper ];
     postBuild = ''
       wrapProgram $out/bin/brave \
-        --add-flags "--disable-features=AutofillSavePaymentMethods"
+        --add-flags "--disable-features=AutofillSavePaymentMethods" \
+        --add-flags "--load-extension=${redditThreadReader}"
     '';
   };
 in
@@ -27,6 +30,15 @@ in
     # Extensions" hints. This module only owns the package + launch flags.
     # commandLineArgs is intentionally NOT used here — see braveWrapped above.
   };
+
+  # Brave writes its compiled extension rules alongside an unpacked extension.
+  home.activation.installRedditThreadReader =
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run mkdir -p "$(dirname "${redditThreadReader}")"
+      run rm -rf "${redditThreadReader}"
+      run cp -R ${redditThreadReaderSource} "${redditThreadReader}"
+      run chmod -R u+w "${redditThreadReader}"
+    '';
 
   # Keep the existing MIME database intact while enforcing Brave for browser
   # links and web documents on every Home Manager activation.
