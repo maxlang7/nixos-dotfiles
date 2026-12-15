@@ -32,6 +32,10 @@ in
 
   networking.hostName = hostName;
 
+  # Compressed swap provides headroom for memory-intensive local builds.
+  zramSwap.enable = true;
+  nix.settings.max-jobs = 1;
+
   systemd.services.chord = {
     description = "Chord messaging backend";
     wantedBy = [ "multi-user.target" ];
