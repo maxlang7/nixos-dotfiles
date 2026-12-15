@@ -1,0 +1,33 @@
+diff --git a/yazi-fs/src/file/file.rs b/yazi-fs/src/file/file.rs
+index 486483f..dd4c433 100644
+--- a/yazi-fs/src/file/file.rs
++++ b/yazi-fs/src/file/file.rs
+@@ -1,4 +1,4 @@
+-use std::{borrow::Cow, ops::Deref, path::{Path, PathBuf}};
++use std::{borrow::Cow, ops::Deref, path::{Path, PathBuf}, sync::OnceLock};
+ 
+ use serde::{Deserialize, Serialize};
+ use yazi_shared::{path::PathDyn, strand::Strand, url::{AsUrl, Url, UrlBuf, UrlLike}};
+@@ -40,6 +40,22 @@ impl AsUrl for &File {
+ }
+ 
+ impl File {
++	/// Treat exact local paths listed in the Yazi config as hidden, like dotfiles.
++	pub fn is_hidden(&self) -> bool {
++		static HIDDEN: OnceLock<Vec<PathBuf>> = OnceLock::new();
++		self.cha.is_hidden() || self.url.as_local().is_some_and(|path| {
++			HIDDEN.get_or_init(|| {
++				let config = std::env::var_os("XDG_CONFIG_HOME")
++					.map(PathBuf::from)
++					.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
++				config.and_then(|p| std::fs::read_to_string(p.join("yazi/hidden-paths")).ok())
++					.map(|s| s.lines().filter(|line| !line.is_empty() && !line.starts_with('#'))
++						.map(PathBuf::from).filter(|p| p.is_absolute()).collect())
++					.unwrap_or_default()
++			}).iter().any(|hidden| hidden == path)
++		})
++	}
++
+ 	#[inline]
+ 	pub fn cache(&self) -> Option<PathBuf> {
+ 		if self.is_dir() { self.url.cache_bucket() } else { self.url.cache_entry() }
