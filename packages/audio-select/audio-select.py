@@ -1096,7 +1096,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description="Select audio, network, Bluetooth, and power controls")
     parser.add_argument(
-        "mode", nargs="?", choices=("audio", "network", "bluetooth", "power"), default="audio",
+        "mode", nargs="?", choices=("audio", "network", "bluetooth", "power", "cycle-output"), default="audio",
     )
     parser.add_argument("--dump", action="store_true", help="print detected items and exit")
     parser.add_argument("--self-test", action="store_true", help="run parser tests and exit")
@@ -1104,6 +1104,12 @@ def main():
 
     if args.self_test:
         self_test()
+        return
+    if args.mode == "cycle-output":
+        outputs, _ = get_nodes()
+        if outputs:
+            current = next((i for i, node in enumerate(outputs) if node.default), -1)
+            run(["wpctl", "set-default", str(outputs[(current + 1) % len(outputs)].id)])
         return
     if args.dump:
         if args.mode == "audio":

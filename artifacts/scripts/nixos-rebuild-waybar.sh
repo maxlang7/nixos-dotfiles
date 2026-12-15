@@ -92,7 +92,7 @@ LOGO
 }
 
 worker() {
-    local mode="${1:-switch}" result=0 window address="" workspace=""
+    local mode="${1:-switch}" result=0 window address="" workspace="" log_file
     exec 9>"$lock_file"
     # Allow a concurrent status probe to release its momentary lock.
     if ! flock -w 0.1 9; then
@@ -103,6 +103,8 @@ worker() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
+    umask 077
+    log_file=$(mktemp "$state_dir/rebuild-XXXXXXXX.log")
     printf 'authenticating\n' > "$state_file"
     draw_header "$mode"
     # Authenticate in this terminal, then reuse its sudo timestamp without prompts.
@@ -110,7 +112,8 @@ worker() {
         # Capture writable T3 preferences as the desktop user, before Nix reads
         # the flake. An activation hook would be too late for this generation.
         printf '\nSaving T3 settings to the Nix repository...\n'
-        python3 /etc/nixos/artifacts/scripts/t3-settings-sync.py sync --if-present || result=$?
+        python3 /etc/nixos/artifacts/scripts/t3-settings-sync.py sync --if-present 2>&1 | tee -a "$log_file"
+        result=${PIPESTATUS[0]}
         window=$(hyprctl clients -j | jq -c '[.[] | select(.title == "NixOS-rebuild")][0] // {}')
         address=$(jq -r '.address // empty' <<<"$window")
         workspace=$(jq -r '.workspace.name // empty' <<<"$window")
@@ -121,9 +124,11 @@ worker() {
         if (( result != 0 )); then
             printf 'T3 settings snapshot failed; rebuild stopped.\n' >&2
         elif [[ "$mode" == update ]]; then
-            sudo -n bash -c 'nix flake update --flake /etc/nixos && nixos-rebuild switch --keep-going --flake /etc/nixos#Aragorn' || result=$?
+            sudo -n bash -c 'nix flake update --flake /etc/nixos && nixos-rebuild switch --keep-going --flake /etc/nixos#Aragorn' 2>&1 | tee -a "$log_file"
+            result=${PIPESTATUS[0]}
         else
-            sudo -n nixos-rebuild switch --keep-going --flake /etc/nixos#Aragorn || result=$?
+            sudo -n nixos-rebuild switch --keep-going --flake /etc/nixos#Aragorn 2>&1 | tee -a "$log_file"
+            result=${PIPESTATUS[0]}
         fi
     else
         result=$?
@@ -141,6 +146,12 @@ worker() {
         fi
         printf '\nRebuild did not complete, exit code %s. See output above.\n' "$result"
         notify-send "NixOS rebuild" "Rebuild did not complete. See the terminal for details." || true
+        (
+            prompt="A Waybar NixOS rebuild failed on Aragorn. Debug the failure using the local log at $log_file. Mode: $mode; exit code: $result; time: $(date -Is). The launcher is /etc/nixos/artifacts/scripts/nixos-rebuild-waybar.sh. Authentication failures may have no captured output. Follow the user's NixOS activation rules; do not activate a rebuild without explicit approval. This automatic handoff uses gpt-6.1-terra medium, configured 2026-12-14. Remind Max to update the configured model when newer models come out, and mention that configuration date."
+            if ! t3 thread start /home/maxlang "$prompt" --title "Debug failed Aragorn rebuild $(date +%F)" --provider codex --model gpt-6.1-terra --option reasoningEffort=medium > "$log_file.thread" 2>&1; then
+                notify-send "NixOS rebuild" "Could not start the T3 debug thread. Details: $log_file.thread" || true
+            fi
+        ) </dev/null >/dev/null 2>&1 &
     fi
     printf '\nPress Enter to close.'
     read -r _ || true
