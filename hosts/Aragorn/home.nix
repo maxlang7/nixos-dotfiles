@@ -2,6 +2,29 @@
 let
   calendarTui = userApps.calendarTui;
   msga = pkgs.callPackage ../../packages/msga.nix { };
+  syncUsbLinks = pkgs.writeShellScript "sync-usb-links" ''
+    set -eu
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.util-linux ]}
+    exec 9>"''${XDG_RUNTIME_DIR}/usb-home-links.lock"
+    flock 9
+    media="/run/media/${user}"
+    home="/home/${user}"
+
+    # Only remove links with our prefix and the matching target; never replace files.
+    for link in "$home"/USB\ -\ *; do
+      [ -L "$link" ] || continue
+      name="''${link##*/USB - }"
+      target="$media/$name"
+      [ "$(readlink -- "$link")" = "$target" ] || continue
+      mountpoint -q -- "$target" || rm -- "$link"
+    done
+    for target in "$media"/*; do
+      [ -d "$target" ] || continue
+      mountpoint -q -- "$target" || continue
+      name="''${target##*/}"
+      ln -s -- "$target" "$home/USB - $name" 2>/dev/null || true
+    done
+  '';
 
 in
 {
@@ -108,6 +131,7 @@ in
           program_options = {
               # replace with your favorite file manager
               file_manager = "${pkgs.nemo-with-extensions}/bin/nemo";
+              event_hook = "${syncUsbLinks}";
           };
       };
   };
@@ -118,5 +142,6 @@ in
     Unit.After = lib.mkForce [ ];
     Unit.PartOf = lib.mkForce [ ];
     Service.Restart = "on-failure";
+    Service.ExecStartPost = "${syncUsbLinks}";
   };
 }
