@@ -1,9 +1,9 @@
 final: prev: {
   grok-build = prev.grok-build.overrideAttrs (old: {
-    version = "1.0.89";
+    version = "1.0.112";
     src = prev.fetchurl {
-      url = "https://x.ai/cli/grok-1.0.89-linux-x86_64";
-      hash = "sha256-o9+s5R2b3HH9Eh4Egd0C2bRqch96a4kvdWSA6WZuuh8=";
+      url = "https://x.ai/cli/grok-1.0.112-linux-x86_64";
+      hash = "sha256-zq/RHjn5emCLf/RnvHgwpPIQKuXKJGVEXwMsEuIjMUU=";
     };
     meta = old.meta // { platforms = [ "x86_64-linux" ]; };
   });
