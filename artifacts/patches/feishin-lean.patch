@@ -1,0 +1,1104 @@
+diff --git a/electron-builder.yml b/electron-builder.yml
+index d3fa28e..c7b5d2e 100644
+--- a/electron-builder.yml
++++ b/electron-builder.yml
+@@ -7,6 +7,7 @@ directories:
+ files:
+     - 'out/**/*'
+     - 'package.json'
++    - '!node_modules/{audiomotion-analyzer,butterchurn,butterchurn-presets}/**/*'
+ extraResources:
+     - assets/**
+ asarUnpack:
+diff --git a/src/main/features/core/index.ts b/src/main/features/core/index.ts
+index 0528f2b..01a2eb1 100644
+--- a/src/main/features/core/index.ts
++++ b/src/main/features/core/index.ts
+@@ -7,4 +7,3 @@ import './remote';
+ import './settings';
+ import './discord-rpc';
+ import './tag-editor';
+-import './visualizer';
+diff --git a/src/main/features/core/player/index.ts b/src/main/features/core/player/index.ts
+index 7aeb3a2..a729d65 100644
+--- a/src/main/features/core/player/index.ts
++++ b/src/main/features/core/player/index.ts
+@@ -102,7 +102,10 @@ const prefetchPlaylistParams = [
+ ];
+ 
+ const DEFAULT_MPV_PARAMETERS = (extraParameters?: string[]) => {
+-    const parameters = ['--idle=yes', '--no-config', '--load-scripts=no'];
++    const parameters = [
++        '--idle=yes', '--no-config', '--load-scripts=no', '--osc=no',
++        '--audio-buffer=2', '--pipewire-buffer=500',
++    ];
+ 
+     if (!extraParameters?.some((param) => prefetchPlaylistParams.includes(param))) {
+         parameters.push('--prefetch-playlist=yes');
+@@ -178,6 +181,9 @@ const createMpv = async (data: {
+ 
+     try {
+         await mpv.start();
++        // Feishin requests time on demand. Skip node-mpv's continuous position feed.
++        clearInterval(mpv.timepositionListenerId);
++        await mpv.unobserveProperty('time-pos');
+         log.info('mpv initialized', { binary: resolvedBinaryPath ?? 'bundled/default' });
+     } catch (error: any) {
+         log.error('mpv failed to start', error);
+@@ -235,15 +241,6 @@ const createMpv = async (data: {
+     mpv.on('paused', () => {
+         sendIfCurrent('renderer-player-pause');
+     });
+-
+-    // Event output every interval set by time_update, used to update the current time
+-    mpv.on('timeposition', (time: number) => {
+-        if (eventGeneration !== playbackEventGeneration) {
+-            return;
+-        }
+-        getMainWindow()?.webContents.send('renderer-player-current-time', time);
+-    });
+-
+     return mpv;
+ };
+ 
+@@ -566,7 +563,7 @@ ipcMain.on('player-auto-next', async (_event, url?: string) => {
+ // Sets the volume to the given value (0-100)
+ ipcMain.on('player-volume', async (_event, value: number) => {
+     try {
+-        if (!value || value < 0 || value > 100) {
++        if (!Number.isFinite(value) || value < 0 || value > 100) {
+             return;
+         }
+ 
+@@ -591,10 +588,6 @@ ipcMain.handle('player-get-time', async (): Promise<number | undefined> => {
+         if (!mpv) {
+             return undefined;
+         }
+-        const isIdle = await mpv.getProperty('idle-active').catch(() => true);
+-        if (isIdle) {
+-            return undefined;
+-        }
+         return await mpv.getTimePosition();
+     } catch (err: any | NodeMpvError) {
+         // Err 3: IPC command invalid — e.g. time-pos unavailable when idle / between tracks
+diff --git a/src/main/index.ts b/src/main/index.ts
+index cbd456b..55f352b 100644
+--- a/src/main/index.ts
++++ b/src/main/index.ts
+@@ -5,7 +5,6 @@ import {
+     app,
+     BrowserWindow,
+     BrowserWindowConstructorOptions,
+-    desktopCapturer,
+     globalShortcut,
+     ipcMain,
+     Menu,
+@@ -30,7 +29,6 @@ import packageJson from '../../package.json';
+ import { disableMediaKeys, enableMediaKeys } from './features/core/player/media-keys';
+ import { shutdownServer } from './features/core/remote';
+ import { store } from './features/core/settings';
+-import { canHandleVisualizerDisplayMedia } from './features/core/visualizer';
+ import log, { autoUpdaterLogInterface } from './logger';
+ import MenuBuilder, { MenuPlaybackState } from './menu';
+ import './features';
+@@ -666,7 +664,6 @@ async function createWindow(first = true): Promise<void> {
+         show: false,
+         webPreferences: {
+             allowRunningInsecureContent: !!store.get('ignore_ssl'),
+-            backgroundThrottling: false,
+             contextIsolation: true,
+             devTools: true,
+             nodeIntegration: false,
+@@ -869,34 +866,6 @@ async function createWindow(first = true): Promise<void> {
+         return { action: 'deny' };
+     });
+ 
+-    mainWindow.webContents.session.setDisplayMediaRequestHandler((_request, callback) => {
+-        if (!canHandleVisualizerDisplayMedia()) {
+-            callback({});
+-            return;
+-        }
+-
+-        if (!isMacOS()) {
+-            callback({ audio: 'loopback' });
+-            return;
+-        }
+-
+-        desktopCapturer
+-            .getSources({ thumbnailSize: { height: 0, width: 0 }, types: ['screen'] })
+-            .then((sources) => {
+-                const source = sources[0];
+-                if (!source) {
+-                    callback({});
+-                    return;
+-                }
+-
+-                callback({ audio: 'loopback', video: source });
+-            })
+-            .catch((err) => {
+-                log.warn('desktopCapturer.getSources failed', err);
+-                callback({});
+-            });
+-    });
+-
+     if (!disableAutoUpdates() && store.get('disable_auto_updates') !== true) {
+         new AppUpdater();
+     }
+@@ -946,7 +915,7 @@ if (chromiumDisabledFeatures.length > 0) {
+ app.commandLine.appendSwitch('gtk-version', '3');
+ 
+ // Enable garbage collection API
+-app.commandLine.appendSwitch('js-flags', '--expose-gc');
++app.commandLine.appendSwitch('js-flags', '--expose-gc --no-memory-reducer');
+ 
+ // Must duplicate with the one in renderer process settings.store.ts
+ enum BindingActions {
+diff --git a/src/preload/index.ts b/src/preload/index.ts
+index adef215..1c65382 100644
+--- a/src/preload/index.ts
++++ b/src/preload/index.ts
+@@ -12,7 +12,6 @@ import { mpris } from './mpris';
+ import { mpvPlayer, mpvPlayerListener } from './mpv-player';
+ import { remote } from './remote';
+ import { utils } from './utils';
+-import { visualizer } from './visualizer';
+ 
+ // Custom APIs for renderer
+ const api = {
+@@ -31,7 +30,6 @@ const api = {
+     mpvPlayerListener,
+     remote,
+     utils,
+-    visualizer,
+ };
+ 
+ export type PreloadApi = typeof api;
+diff --git a/src/renderer/features/now-playing/components/sidebar-play-queue.tsx b/src/renderer/features/now-playing/components/sidebar-play-queue.tsx
+index 708fa55..850f141 100644
+--- a/src/renderer/features/now-playing/components/sidebar-play-queue.tsx
++++ b/src/renderer/features/now-playing/components/sidebar-play-queue.tsx
+@@ -1,7 +1,5 @@
+-import { useQuery } from '@tanstack/react-query';
+-import clsx from 'clsx';
+ import isElectron from 'is-electron';
+-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { useLocation } from 'react-router';
+ import { Pane, SplitPane, usePersistence } from 'react-split-pane';
+@@ -9,21 +7,15 @@ import { Pane, SplitPane, usePersistence } from 'react-split-pane';
+ import styles from './sidebar-play-queue.module.css';
+ 
+ import { ItemListHandle } from '/@/renderer/components/item-list/types';
+-import { lyricsQueries } from '/@/renderer/features/lyrics/api/lyrics-api';
+ import { Lyrics } from '/@/renderer/features/lyrics/lyrics';
+ import { PlayQueue } from '/@/renderer/features/now-playing/components/play-queue';
+ import { PlayQueueListControls } from '/@/renderer/features/now-playing/components/play-queue-list-controls';
+ import { AppRoute } from '/@/renderer/router/routes';
+ import {
+-    useCombinedLyricsAndVisualizer,
+     useFullScreenPlayerStore,
+-    usePlaybackSettings,
+-    usePlayerSong,
+-    useSettingsStore,
+     useSettingsStoreActions,
+     useShowLyricsInSidebar,
+     useShowQueueInSidebar,
+-    useShowVisualizerInSidebar,
+     useSidebarPanelOrder,
+     useWindowSettings,
+ } from '/@/renderer/store';
+@@ -32,57 +24,28 @@ import { Flex } from '/@/shared/components/flex/flex';
+ import { Stack } from '/@/shared/components/stack/stack';
+ import { ItemListKey, Platform } from '/@/shared/types/types';
+ 
+-type SidebarPanelType = 'lyrics' | 'queue' | 'visualizer';
+-
+-const AudioMotionAnalyzerVisualizer = lazy(() =>
+-    import('../../visualizer/components/audiomotionanalyzer/visualizer').then((module) => ({
+-        default: module.Visualizer,
+-    })),
+-);
+-
+-const ButterchurnVisualizer = lazy(() =>
+-    import('../../visualizer/components/butternchurn/visualizer').then((module) => ({
+-        default: module.Visualizer,
+-    })),
+-);
++type SidebarPanelType = 'lyrics' | 'queue';
+ 
+ export function useSidebarPanels(): SidebarPanelType[] {
+     const location = useLocation();
+-    const combinedLyricsAndVisualizer = useCombinedLyricsAndVisualizer();
+     const showLyricsInSidebar = useShowLyricsInSidebar();
+     const showQueueInSidebar = useShowQueueInSidebar();
+-    const showVisualizerInSidebar = useShowVisualizerInSidebar();
+     const sidebarPanelOrder = useSidebarPanelOrder();
+-    const { webAudio } = usePlaybackSettings();
+ 
+     // Filter and order panels based on what's enabled
+     return useMemo(() => {
+-        const showVisualizer = showVisualizerInSidebar && webAudio;
+         const showQueue = showQueueInSidebar && location.pathname !== AppRoute.NOW_PLAYING;
+ 
+-        if (combinedLyricsAndVisualizer) {
+-            // When combined, use the order from settings but filter to only show queue and lyrics (combined)
+-            return sidebarPanelOrder.filter((panel) => {
+-                if (panel === 'queue') return showQueue;
+-                if (panel === 'lyrics') return showLyricsInSidebar || showVisualizer;
+-                return false;
+-            });
+-        }
+-
+-        return sidebarPanelOrder.filter((panel) => {
++        return sidebarPanelOrder.filter((panel): panel is SidebarPanelType => {
+             if (panel === 'queue') return showQueue;
+             if (panel === 'lyrics') return showLyricsInSidebar;
+-            if (panel === 'visualizer') return showVisualizer;
+             return false;
+         });
+     }, [
+-        combinedLyricsAndVisualizer,
+         location.pathname,
+         showLyricsInSidebar,
+         showQueueInSidebar,
+-        showVisualizerInSidebar,
+         sidebarPanelOrder,
+-        webAudio,
+     ]);
+ }
+ 
+@@ -92,24 +55,19 @@ export const SidebarPlayQueue = () => {
+     const location = useLocation();
+     const {
+         expanded: isFullScreenPlayerExpanded,
+-        visualizerExpanded: isFullScreenVisualizerExpanded,
+     } = useFullScreenPlayerStore();
+     const [shouldRender, setShouldRender] = useState(!isFullScreenPlayerExpanded);
+-    const combinedLyricsAndVisualizer = useCombinedLyricsAndVisualizer();
+     const showLyricsInSidebar = useShowLyricsInSidebar();
+     const showQueueInSidebar = useShowQueueInSidebar();
+-    const showVisualizerInSidebar = useShowVisualizerInSidebar();
+-    const { webAudio } = usePlaybackSettings();
+     const { windowBarStyle } = useWindowSettings();
+-    const showVisualizer = showVisualizerInSidebar && webAudio;
+-    const showPanel = showLyricsInSidebar || showVisualizer;
++    const showPanel = showLyricsInSidebar;
+     const showQueue = showQueueInSidebar && location.pathname !== AppRoute.NOW_PLAYING;
+     const orderedPanels = useSidebarPanels();
+ 
+     const shouldAddTopMargin = isElectron() && windowBarStyle === Platform.WEB;
+ 
+     useEffect(() => {
+-        if (isFullScreenPlayerExpanded || isFullScreenVisualizerExpanded) {
++        if (isFullScreenPlayerExpanded) {
+             // Immediately hide when fullscreen player opens
+             setShouldRender(false);
+             return undefined;
+@@ -123,7 +81,7 @@ export const SidebarPlayQueue = () => {
+                 clearTimeout(timeoutId);
+             };
+         }
+-    }, [isFullScreenPlayerExpanded, isFullScreenVisualizerExpanded]);
++    }, [isFullScreenPlayerExpanded]);
+ 
+     const [defaultLayout, onLayoutChange] = usePersistence({
+         debounce: 300,
+@@ -152,18 +110,10 @@ export const SidebarPlayQueue = () => {
+             );
+         }
+ 
+-        if (combinedLyricsAndVisualizer && (panelType === 'lyrics' || panelType === 'visualizer')) {
+-            return <CombinedLyricsAndVisualizerPanel />;
+-        }
+-
+         if (panelType === 'lyrics') {
+             return <LyricsPanel />;
+         }
+ 
+-        if (panelType === 'visualizer') {
+-            return <VisualizerPanel />;
+-        }
+-
+         return null;
+     };
+ 
+@@ -279,11 +229,10 @@ export const SidebarPlayQueue = () => {
+     );
+ };
+ 
+-const PanelReorderControls = ({ panelType }: { panelType: 'lyrics' | 'visualizer' }) => {
++const PanelReorderControls = ({ panelType }: { panelType: 'lyrics' }) => {
+     const { t } = useTranslation();
+     const { setSettings } = useSettingsStoreActions();
+-    const sidebarPanelOrder = useSidebarPanelOrder();
+-    const combinedLyricsAndVisualizer = useCombinedLyricsAndVisualizer();
++    const sidebarPanelOrder = useSidebarPanelOrder().filter((panel) => panel !== 'visualizer');
+ 
+     const currentIndex = sidebarPanelOrder.indexOf(panelType);
+     const canMoveUp = currentIndex > 0;
+@@ -324,27 +273,8 @@ const PanelReorderControls = ({ panelType }: { panelType: 'lyrics' | 'visualizer
+     }, [canMoveDown, currentIndex, sidebarPanelOrder, setSettings]);
+ 
+     const handleClose = useCallback(() => {
+-        if (combinedLyricsAndVisualizer && panelType === 'lyrics') {
+-            setSettings({
+-                general: {
+-                    showLyricsInSidebar: false,
+-                    showVisualizerInSidebar: false,
+-                },
+-            });
+-        } else if (panelType === 'lyrics') {
+-            setSettings({
+-                general: {
+-                    showLyricsInSidebar: false,
+-                },
+-            });
+-        } else if (panelType === 'visualizer') {
+-            setSettings({
+-                general: {
+-                    showVisualizerInSidebar: false,
+-                },
+-            });
+-        }
+-    }, [combinedLyricsAndVisualizer, panelType, setSettings]);
++        setSettings({ general: { showLyricsInSidebar: false } });
++    }, [setSettings]);
+ 
+     return (
+         <div className={styles.panelReorderControls}>
+@@ -394,84 +324,3 @@ const LyricsPanel = () => {
+         </div>
+     );
+ };
+-
+-const VisualizerPanel = () => {
+-    const visualizerType = useSettingsStore((store) => store.visualizer.type);
+-
+-    return (
+-        <div className={styles.visualizerSection}>
+-            <PanelReorderControls panelType="visualizer" />
+-            <Suspense fallback={<></>}>
+-                {visualizerType === 'butterchurn' ? (
+-                    <ButterchurnVisualizer />
+-                ) : (
+-                    <AudioMotionAnalyzerVisualizer />
+-                )}
+-            </Suspense>
+-        </div>
+-    );
+-};
+-
+-const CombinedLyricsAndVisualizerPanel = () => {
+-    const currentSong = usePlayerSong();
+-    const visualizerType = useSettingsStore((store) => store.visualizer.type);
+-    const showLyricsInSidebar = useShowLyricsInSidebar();
+-    const showVisualizerInSidebar = useShowVisualizerInSidebar();
+-    const { webAudio } = usePlaybackSettings();
+-    const showVisualizer = showVisualizerInSidebar && webAudio;
+-
+-    const { data: lyricsData } = useQuery(
+-        lyricsQueries.songLyrics(
+-            {
+-                options: {
+-                    enabled: !!currentSong?.id && showLyricsInSidebar,
+-                },
+-                query: { songId: currentSong?.id || '' },
+-                serverId: currentSong?._serverId || '',
+-            },
+-            currentSong,
+-        ),
+-    );
+-
+-    const hasLyrics = useMemo(() => {
+-        if (!lyricsData) return false;
+-
+-        if (Array.isArray(lyricsData)) {
+-            return lyricsData.length > 0 && !!lyricsData[0]?.lyrics;
+-        }
+-
+-        const lyrics = lyricsData.selected?.lyrics;
+-
+-        if (Array.isArray(lyrics)) {
+-            return lyrics.length > 0;
+-        }
+-
+-        if (typeof lyrics === 'string') {
+-            return lyrics.trim().length > 0;
+-        }
+-
+-        return false;
+-    }, [lyricsData]);
+-
+-    return (
+-        <div className={styles.lyricsSection}>
+-            <PanelReorderControls panelType="lyrics" />
+-            {showLyricsInSidebar && <Lyrics fadeOutNoLyricsMessage={true} settingsKey="sidebar" />}
+-            {showVisualizer && (
+-                <div
+-                    className={clsx(styles.visualizerOverlay, {
+-                        [styles.visualizerOverlayDimmed]: hasLyrics && showLyricsInSidebar,
+-                    })}
+-                >
+-                    <Suspense fallback={<></>}>
+-                        {visualizerType === 'butterchurn' ? (
+-                            <ButterchurnVisualizer />
+-                        ) : (
+-                            <AudioMotionAnalyzerVisualizer />
+-                        )}
+-                    </Suspense>
+-                </div>
+-            )}
+-        </div>
+-    );
+-};
+diff --git a/src/renderer/features/player/audio-player/engine/mpv-player-engine.tsx b/src/renderer/features/player/audio-player/engine/mpv-player-engine.tsx
+index 423afb1..06e6730 100644
+--- a/src/renderer/features/player/audio-player/engine/mpv-player-engine.tsx
++++ b/src/renderer/features/player/audio-player/engine/mpv-player-engine.tsx
+@@ -8,7 +8,7 @@ import { playerHandoff } from './player-handoff';
+ import { eventEmitter } from '/@/renderer/events/event-emitter';
+ import { usePlayerEvents } from '/@/renderer/features/player/audio-player/hooks/use-player-events';
+ import { getSongUrl } from '/@/renderer/features/player/audio-player/hooks/use-stream-url';
+-import { AudioPlayer, PlayerOnProgressProps } from '/@/renderer/features/player/audio-player/types';
++import { AudioPlayer } from '/@/renderer/features/player/audio-player/types';
+ import { useRadioStore } from '/@/renderer/features/radio/hooks/use-radio-player';
+ import { getMpvProperties } from '/@/renderer/features/settings/components/playback/mpv-properties';
+ import {
+@@ -16,7 +16,6 @@ import {
+     useMpvInitialized,
+     usePlaybackSettings,
+     usePlayerActions,
+-    usePlayerSong,
+     usePlayerStore,
+     useSettingsStore,
+ } from '/@/renderer/store';
+@@ -27,9 +26,7 @@ export interface MpvPlayerEngineHandle extends AudioPlayer {}
+ 
+ interface MpvPlayerEngineProps {
+     isMuted: boolean;
+-    isTransitioning: boolean;
+     onEnded: () => void;
+-    onProgress: (e: PlayerOnProgressProps) => void;
+     playerRef: RefObject<MpvPlayerEngineHandle | null>;
+     playerStatus: PlayerStatus;
+     preservePitch?: boolean;
+@@ -41,14 +38,11 @@ const mpvPlayer = isElectron() ? window.api.mpvPlayer : null;
+ const mpvPlayerListener = isElectron() ? window.api.mpvPlayerListener : null;
+ const ipc = isElectron() ? window.api.ipc : null;
+ 
+-const PROGRESS_UPDATE_INTERVAL = 250;
+ 
+ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
+     const {
+         isMuted,
+-        isTransitioning,
+         onEnded,
+-        onProgress,
+         playerRef,
+         playerStatus,
+         preservePitch,
+@@ -58,9 +52,7 @@ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
+ 
+     const [internalVolume, setInternalVolume] = useState(volume / 100 || 0);
+     const isInitialized = useMpvInitialized();
+-    const currentSong = usePlayerSong();
+ 
+-    const progressIntervalRef = useRef<NodeJS.Timeout | null>(null);
+     const hasPopulatedQueueRef = useRef<boolean>(false);
+     const isMountedRef = useRef<boolean>(true);
+     const [initializationTick, setInitializationTick] = useState(0);
+@@ -278,50 +270,6 @@ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
+         }
+     }, [initializationTick, isInitialized, playerStatus]);
+ 
+-    const hasCurrentSong = !!currentSong?.id;
+-
+-    // Set up progress tracking
+-    useEffect(() => {
+-        if (progressIntervalRef.current) {
+-            clearInterval(progressIntervalRef.current);
+-        }
+-        if (!hasCurrentSong) {
+-            return;
+-        }
+-        let cancelled = false;
+-
+-        if (playerStatus !== PlayerStatus.PLAYING) {
+-            return;
+-        }
+-
+-        const updateProgress = async () => {
+-            if (!mpvPlayer || cancelled) {
+-                return;
+-            }
+-
+-            try {
+-                const time = await mpvPlayer.getCurrentTime();
+-                if (time !== undefined && !cancelled) {
+-                    onProgress({
+-                        played: time / (time + 10),
+-                        playedSeconds: time,
+-                    });
+-                }
+-            } catch {
+-                // Catch
+-            }
+-        };
+-        progressIntervalRef.current = setInterval(updateProgress, PROGRESS_UPDATE_INTERVAL);
+-        updateProgress();
+-        return () => {
+-            cancelled = true;
+-            if (progressIntervalRef.current) {
+-                clearInterval(progressIntervalRef.current);
+-                progressIntervalRef.current = null;
+-            }
+-        };
+-    }, [hasCurrentSong, isTransitioning, onProgress, playerStatus]);
+-
+     const { mediaAutoNext } = usePlayerActions();
+ 
+     useEffect(() => {
+diff --git a/src/renderer/features/player/audio-player/mpv-player.tsx b/src/renderer/features/player/audio-player/mpv-player.tsx
+index 2eefea5..2aa2ee0 100644
+--- a/src/renderer/features/player/audio-player/mpv-player.tsx
++++ b/src/renderer/features/player/audio-player/mpv-player.tsx
+@@ -31,7 +31,6 @@ export function MpvPlayer() {
+     const { audioFadeOnStatusChange, preservePitch } = usePlaybackSettings();
+ 
+     const [localPlayerStatus, setLocalPlayerStatus] = useState<PlayerStatus>(status);
+-    const [isTransitioning, setIsTransitioning] = useState(false);
+     const fadeIntervalRef = useRef<NodeJS.Timeout | null>(null);
+ 
+     const fadeAndSetStatus = useCallback(
+@@ -80,11 +79,6 @@ export function MpvPlayer() {
+         [],
+     );
+ 
+-    const onProgress = useCallback(() => {
+-        // Progress callback is now only used for transition logic
+-        // Timestamp updates are handled separately in useEffect
+-    }, []);
+-
+     const handleOnEnded = useCallback(() => {
+         // When mpv auto-advances to the next song (position 1 becomes position 0),
+         // we need to update the player store first, then update the mpv queue with the new next song
+@@ -94,10 +88,9 @@ export function MpvPlayer() {
+         // Update the mpv queue with the new next song
+         // The engine will handle the queue update through the useEffect when nextSong changes
+         playerRef.current?.setVolume(volume);
+-        setIsTransitioning(false);
+ 
+         return playerData;
+-    }, [mediaAutoNext, volume, setIsTransitioning]);
++    }, [mediaAutoNext, volume]);
+ 
+     const player = usePlayer();
+ 
+@@ -154,23 +147,34 @@ export function MpvPlayer() {
+             return;
+         }
+ 
+-        const interval = setInterval(async () => {
+-            if (!mpvPlayer) {
+-                return;
+-            }
+-
++        if (!mpvPlayer) return;
++        let cancelled = false;
++        let timer: number;
++        let frame = 0;
++        // Wayland can leave a window focused on a hidden workspace. Request
++        // progress on the next painted frame, with a fallback for scrobbling.
++        const update = async () => {
++            window.clearTimeout(timer);
++            cancelAnimationFrame(frame);
+             try {
+                 const time = await mpvPlayer.getCurrentTime();
+-                if (time !== undefined) {
+-                    setTimestamp(time);
+-                }
++                if (!cancelled && time !== undefined) setTimestamp(time);
+             } catch {
+-                // Do nothing
++                // mpv can be idle between tracks.
+             }
+-        }, 500);
+-
+-        return () => clearInterval(interval);
+-    }, [hasCurrentSong, status, setTimestamp]);
++            if (cancelled) return;
++            timer = window.setTimeout(() => {
++                frame = requestAnimationFrame(update);
++                timer = window.setTimeout(update, 4000 / Math.max(1, speed ?? 1) - 500);
++            }, 500);
++        };
++        void update();
++        return () => {
++            cancelled = true;
++            window.clearTimeout(timer);
++            cancelAnimationFrame(frame);
++        };
++    }, [hasCurrentSong, speed, status, setTimestamp]);
+ 
+     useEffect(() => {
+         if (status !== PlayerStatus.PLAYING || localPlayerStatus === PlayerStatus.PLAYING) {
+@@ -187,9 +191,7 @@ export function MpvPlayer() {
+     return (
+         <MpvPlayerEngine
+             isMuted={isMuted}
+-            isTransitioning={isTransitioning}
+             onEnded={handleOnEnded}
+-            onProgress={onProgress}
+             playerRef={playerRef}
+             playerStatus={localPlayerStatus}
+             preservePitch={preservePitch}
+diff --git a/src/renderer/features/player/components/audio-players.tsx b/src/renderer/features/player/components/audio-players.tsx
+index 6102757..e1594f8 100644
+--- a/src/renderer/features/player/components/audio-players.tsx
++++ b/src/renderer/features/player/components/audio-players.tsx
+@@ -36,7 +36,6 @@ import { RemoteQueuePushHook } from '/@/renderer/features/remote/hooks/use-remot
+ import { RemoteRadioPushHook } from '/@/renderer/features/remote/hooks/use-remote-radio-push';
+ import { RemoteSettingsPushHook } from '/@/renderer/features/remote/hooks/use-remote-settings-push';
+ import { ComponentErrorBoundary } from '/@/renderer/features/shared/components/component-error-boundary';
+-import { VisualizerSystemAudioBridgeHook } from '/@/renderer/features/visualizer/components/visualizer-system-audio-bridge';
+ import { useSettingsStore } from '/@/renderer/store';
+ import {
+     updateQueueFavorites,
+@@ -150,7 +149,6 @@ export const AudioPlayers = () => {
+             <UpdateCurrentSongHook />
+             <RadioAudioInstanceHook />
+             <RadioMetadataHook />
+-            <VisualizerSystemAudioBridgeHook />
+             <AutosaveHook />
+             <AudioPlayersContent
+                 audioContext={audioContext}
+@@ -268,7 +266,6 @@ const AudioPlayersContent = ({
+ 
+         // A flat EQ and a ratio-1 compressor still run on every sample.
+         // Leave them unconnected until the user actually enables one.
+-        // Visualizer taps attach to the gain nodes and are left alone.
+         const connectPlaybackGraph = (useDsp: boolean) => {
+             for (const gain of gains) {
+                 try {
+diff --git a/src/renderer/features/player/components/full-screen-player-queue.tsx b/src/renderer/features/player/components/full-screen-player-queue.tsx
+index a42f555..e49b629 100644
+--- a/src/renderer/features/player/components/full-screen-player-queue.tsx
++++ b/src/renderer/features/player/components/full-screen-player-queue.tsx
+@@ -1,6 +1,6 @@
+ import clsx from 'clsx';
+ import { AnimatePresence, motion, Variants } from 'motion/react';
+-import { lazy, Suspense, useMemo } from 'react';
++import { useMemo } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import styles from './full-screen-player-queue.module.css';
+@@ -8,7 +8,7 @@ import styles from './full-screen-player-queue.module.css';
+ import { Lyrics } from '/@/renderer/features/lyrics/lyrics';
+ import { PlayQueue } from '/@/renderer/features/now-playing/components/play-queue';
+ import { FullScreenSimilarSongs } from '/@/renderer/features/player/components/full-screen-similar-songs';
+-import { useListSettings, usePlaybackSettings, useSettingsStore } from '/@/renderer/store';
++import { useListSettings } from '/@/renderer/store';
+ import {
+     useFullScreenPlayerStore,
+     useFullScreenPlayerStoreActions,
+@@ -18,23 +18,10 @@ import { Group } from '/@/shared/components/group/group';
+ import { AppIcon } from '/@/shared/components/icon/icon';
+ import { ItemListKey } from '/@/shared/types/types';
+ 
+-const AudioMotionAnalyzerVisualizer = lazy(() =>
+-    import('../../visualizer/components/audiomotionanalyzer/visualizer').then((module) => ({
+-        default: module.Visualizer,
+-    })),
+-);
+-
+-const ButterchurnVisualizer = lazy(() =>
+-    import('../../visualizer/components/butternchurn/visualizer').then((module) => ({
+-        default: module.Visualizer,
+-    })),
+-);
+-
+-const isDesktopPanelOpen = (activeTab: string, webAudio: boolean) =>
++const isDesktopPanelOpen = (activeTab: string) =>
+     activeTab === 'queue' ||
+     activeTab === 'related' ||
+-    activeTab === 'lyrics' ||
+-    (activeTab === 'visualizer' && webAudio);
++    activeTab === 'lyrics';
+ 
+ const moduleContentVariants: Variants = {
+     animate: {
+@@ -70,7 +57,6 @@ const Controls = () => {
+     const { t } = useTranslation();
+     const { activeTab } = useFullScreenPlayerStore();
+     const { setStore } = useFullScreenPlayerStoreActions();
+-    const { webAudio } = usePlaybackSettings();
+ 
+     const toggleTab = (tab: string) => {
+         setStore({ activeTab: activeTab === tab ? '' : tab });
+@@ -98,18 +84,9 @@ const Controls = () => {
+             },
+         ];
+ 
+-        if (webAudio) {
+-            items.push({
+-                active: activeTab === 'visualizer',
+-                icon: 'audioLines',
+-                label: t('page.fullscreenPlayer.visualizer'),
+-                onClick: () => toggleTab('visualizer'),
+-            });
+-        }
+-
+         return items;
+         // eslint-disable-next-line react-hooks/exhaustive-deps
+-    }, [activeTab, setStore, t, webAudio]);
++    }, [activeTab, setStore, t]);
+ 
+     return (
+         <Group
+@@ -140,13 +117,11 @@ export const FullScreenPlayerControls = Controls;
+ 
+ export const FullScreenPlayerQueue = () => {
+     const { activeTab } = useFullScreenPlayerStore();
+-    const { webAudio } = usePlaybackSettings();
+-    const visualizerType = useSettingsStore((store) => store.visualizer.type);
+     const { table } = useListSettings(ItemListKey.FULL_SCREEN) || {};
+     const queueContainerClassName = clsx(styles.queueContainer, {
+         [styles.queueContainerFadeTopBottom]: !table?.enableHeader,
+     });
+-    const isPanelOpen = isDesktopPanelOpen(activeTab, webAudio);
++    const isPanelOpen = isDesktopPanelOpen(activeTab);
+     const isCollapsed = !isPanelOpen;
+ 
+     return (
+@@ -193,23 +168,6 @@ export const FullScreenPlayerQueue = () => {
+                     >
+                         <Lyrics fadeOutNoLyricsMessage={false} />
+                     </motion.div>
+-                ) : activeTab === 'visualizer' && webAudio ? (
+-                    <motion.div
+-                        animate="animate"
+-                        className={styles.moduleContent}
+-                        exit="exit"
+-                        initial="initial"
+-                        key="visualizer"
+-                        variants={moduleContentVariants}
+-                    >
+-                        <Suspense fallback={<></>}>
+-                            {visualizerType === 'butterchurn' ? (
+-                                <ButterchurnVisualizer />
+-                            ) : (
+-                                <AudioMotionAnalyzerVisualizer />
+-                            )}
+-                        </Suspense>
+-                    </motion.div>
+                 ) : null}
+             </AnimatePresence>
+         </div>
+diff --git a/src/renderer/features/player/components/full-screen-player.tsx b/src/renderer/features/player/components/full-screen-player.tsx
+index 653f402..efc67cb 100644
+--- a/src/renderer/features/player/components/full-screen-player.tsx
++++ b/src/renderer/features/player/components/full-screen-player.tsx
+@@ -316,8 +316,7 @@ export const FullScreenPlayer = () => {
+     const hasActiveModule =
+         activeTab === 'queue' ||
+         activeTab === 'related' ||
+-        activeTab === 'lyrics' ||
+-        activeTab === 'visualizer';
++        activeTab === 'lyrics';
+ 
+     const isRadioActive = useIsRadioActive();
+     const { isPlaying: isRadioPlaying } = useRadioPlayer();
+diff --git a/src/renderer/features/player/components/player-config.tsx b/src/renderer/features/player/components/player-config.tsx
+index 60c820e..ef633b2 100644
+--- a/src/renderer/features/player/components/player-config.tsx
++++ b/src/renderer/features/player/components/player-config.tsx
+@@ -21,14 +21,12 @@ import {
+     usePlayerStatus,
+ } from '/@/renderer/store';
+ import {
+-    useCombinedLyricsAndVisualizer,
+     useMicrotonalPitchControls,
+     usePlaybackSettings,
+     useSettingsStore,
+     useSettingsStoreActions,
+     useShowLyricsInSidebar,
+     useShowQueueInSidebar,
+-    useShowVisualizerInSidebar,
+ } from '/@/renderer/store/settings.store';
+ import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
+ import { Button } from '/@/shared/components/button/button';
+@@ -49,8 +47,6 @@ export const PlayerConfig = () => {
+     const preservePitch = useSettingsStore((state) => state.playback.preservePitch);
+     const showLyricsInSidebar = useShowLyricsInSidebar();
+     const showQueueInSidebar = useShowQueueInSidebar();
+-    const showVisualizerInSidebar = useShowVisualizerInSidebar();
+-    const combinedLyricsAndVisualizer = useCombinedLyricsAndVisualizer();
+     const { transitionType } = usePlayerProperties();
+ 
+     const playbackSettings = usePlaybackSettings();
+@@ -162,45 +158,11 @@ export const PlayerConfig = () => {
+                 id: 'showLyricsInSidebar',
+                 label: t('setting.showLyricsInSidebar'),
+             },
+-            {
+-                component: (
+-                    <ListConfigBooleanControl
+-                        onChange={(value) => {
+-                            setSettings({
+-                                general: {
+-                                    showVisualizerInSidebar: value,
+-                                },
+-                            });
+-                        }}
+-                        value={showVisualizerInSidebar}
+-                    />
+-                ),
+-                id: 'showVisualizerInSidebar',
+-                label: t('setting.showVisualizerInSidebar'),
+-            },
+-            {
+-                component: (
+-                    <ListConfigBooleanControl
+-                        onChange={(value) => {
+-                            setSettings({
+-                                general: {
+-                                    combinedLyricsAndVisualizer: value,
+-                                },
+-                            });
+-                        }}
+-                        value={combinedLyricsAndVisualizer}
+-                    />
+-                ),
+-                id: 'combinedLyricsAndVisualizer',
+-                label: t('setting.combinedLyricsAndVisualizer'),
+-            },
+         ],
+         [
+-            combinedLyricsAndVisualizer,
+             setSettings,
+             showLyricsInSidebar,
+             showQueueInSidebar,
+-            showVisualizerInSidebar,
+             t,
+         ],
+     );
+diff --git a/src/renderer/features/settings/components/general/sidebar-settings.tsx b/src/renderer/features/settings/components/general/sidebar-settings.tsx
+index f065af7..b9b6319 100644
+--- a/src/renderer/features/settings/components/general/sidebar-settings.tsx
++++ b/src/renderer/features/settings/components/general/sidebar-settings.tsx
+@@ -347,44 +347,6 @@ export const SidebarSettings = memo(() => {
+             }),
+             title: t('setting.showLyricsInSidebar'),
+         },
+-        {
+-            control: (
+-                <Switch
+-                    aria-label="Show visualizer in sidebar"
+-                    defaultChecked={settings.showVisualizerInSidebar}
+-                    onChange={(e) => {
+-                        setSettings({
+-                            general: {
+-                                showVisualizerInSidebar: e.currentTarget.checked,
+-                            },
+-                        });
+-                    }}
+-                />
+-            ),
+-            description: t('setting.showVisualizerInSidebar', {
+-                context: 'description',
+-            }),
+-            title: t('setting.showVisualizerInSidebar'),
+-        },
+-        {
+-            control: (
+-                <Switch
+-                    aria-label="Combine lyrics and visualizer"
+-                    defaultChecked={settings.combinedLyricsAndVisualizer}
+-                    onChange={(e) => {
+-                        setSettings({
+-                            general: {
+-                                combinedLyricsAndVisualizer: e.currentTarget.checked,
+-                            },
+-                        });
+-                    }}
+-                />
+-            ),
+-            description: t('setting.combinedLyricsAndVisualizer', {
+-                context: 'description',
+-            }),
+-            title: t('setting.combinedLyricsAndVisualizer'),
+-        },
+     ];
+ 
+     return (
+diff --git a/src/renderer/layouts/default-layout/main-content.tsx b/src/renderer/layouts/default-layout/main-content.tsx
+index 20ebf46..65d080c 100644
+--- a/src/renderer/layouts/default-layout/main-content.tsx
++++ b/src/renderer/layouts/default-layout/main-content.tsx
+@@ -10,7 +10,6 @@ import { ExpandedListContainer } from '/@/renderer/components/item-list/expanded
+ import { ExpandedListItem } from '/@/renderer/components/item-list/expanded-list-item';
+ import { useSidebarPanels } from '/@/renderer/features/now-playing/components/sidebar-play-queue';
+ import { FullScreenOverlay } from '/@/renderer/layouts/default-layout/full-screen-overlay';
+-import { FullScreenVisualizerOverlay } from '/@/renderer/layouts/default-layout/full-screen-visualizer-overlay';
+ import { LeftSidebar } from '/@/renderer/layouts/default-layout/left-sidebar';
+ import { RightSidebar } from '/@/renderer/layouts/default-layout/right-sidebar';
+ import {
+@@ -207,7 +206,6 @@ export const MainContent = ({ shell }: { shell?: boolean }) => {
+         >
+             {!shell && (
+                 <>
+-                    <FullScreenVisualizerOverlay />
+                     <FullScreenOverlay />
+                     <LeftSidebar isResizing={isResizing} startResizing={startResizing} />
+                     <RightSidebar
+diff --git a/src/renderer/layouts/mobile-layout/mobile-layout.tsx b/src/renderer/layouts/mobile-layout/mobile-layout.tsx
+index 923a60e..42a93ab 100644
+--- a/src/renderer/layouts/mobile-layout/mobile-layout.tsx
++++ b/src/renderer/layouts/mobile-layout/mobile-layout.tsx
+@@ -6,7 +6,6 @@ import { Outlet } from 'react-router';
+ import styles from './mobile-layout.module.css';
+ 
+ import { ContextMenuController } from '/@/renderer/features/context-menu/context-menu-controller';
+-import { FullScreenVisualizer } from '/@/renderer/features/player/components/full-screen-visualizer';
+ import { MobileFullscreenPlayer } from '/@/renderer/features/player/components/mobile-fullscreen-player';
+ import { MobileSidebar } from '/@/renderer/features/sidebar/components/mobile-sidebar';
+ import { PlayerBar } from '/@/renderer/layouts/default-layout/player-bar';
+@@ -26,7 +25,6 @@ export const MobileLayout = ({ shell }: MobileLayoutProps) => {
+     const [sidebarOpened, { close: closeSidebar, open: openSidebar }] = useDisclosure(false);
+     const {
+         expanded: isFullScreenPlayerExpanded,
+-        visualizerExpanded: isFullScreenVisualizerExpanded,
+     } = useFullScreenPlayerOverlayState();
+     const windowBarStyle = useWindowBarStyle();
+ 
+@@ -85,13 +83,6 @@ export const MobileLayout = ({ shell }: MobileLayoutProps) => {
+                     </div>
+                 )}
+             </AnimatePresence>
+-            <AnimatePresence initial={false}>
+-                {isFullScreenVisualizerExpanded && (
+-                    <div className={styles.fullScreenPlayerOverlay}>
+-                        <FullScreenVisualizer />
+-                    </div>
+-                )}
+-            </AnimatePresence>
+             <ContextMenuController.Root />
+         </>
+     );
+diff --git a/src/renderer/router/app-router.tsx b/src/renderer/router/app-router.tsx
+index 4099195..d0dec29 100644
+--- a/src/renderer/router/app-router.tsx
++++ b/src/renderer/router/app-router.tsx
+@@ -162,20 +162,6 @@ const ShareItemContextModal = (props: any) => (
+     </Suspense>
+ );
+ 
+-const LazyVisualizerSettingsContextModal = lazy(() =>
+-    import('/@/renderer/features/visualizer/components/audiomotionanalyzer/visualizer-settings-modal').then(
+-        (module) => ({
+-            default: module.VisualizerSettingsContextModal,
+-        }),
+-    ),
+-);
+-
+-const VisualizerSettingsContextModal = (props: any) => (
+-    <Suspense fallback={<Spinner container />}>
+-        <LazyVisualizerSettingsContextModal {...props} />
+-    </Suspense>
+-);
+-
+ const LazySongEditContextModal = lazy(() =>
+     import('/@/renderer/features/tag-editor/components/song-edit-context-modal').then((module) => ({
+         default: module.SongEditContextModal,
+@@ -214,7 +200,6 @@ const appRouterModals = {
+     shareItem: ShareItemContextModal,
+     shuffleAll: ShuffleAllContextModal,
+     updatePlaylist: UpdatePlaylistContextModal,
+-    visualizerSettings: VisualizerSettingsContextModal,
+ };
+ 
+ export const AppRouter = () => {
+diff --git a/src/renderer/store/full-screen-player.store.ts b/src/renderer/store/full-screen-player.store.ts
+index f24c305..2e74340 100644
+--- a/src/renderer/store/full-screen-player.store.ts
++++ b/src/renderer/store/full-screen-player.store.ts
+@@ -80,6 +80,11 @@ export const useFullScreenPlayerStore = createWithEqualityFn<FullScreenPlayerSli
+ 
+                 return persistedState;
+             },
++            merge: (saved, current) => {
++                const state = { ...current, ...(saved as Partial<FullScreenPlayerState>) };
++                if (state.activeTab === 'visualizer') state.activeTab = 'queue';
++                return { ...state, visualizerExpanded: false };
++            },
+             name: 'store_full_screen_player',
+             // `visualizerReturnToPlayer` is transient navigation intent used only to route
+             // the "shrink visualizer" action back to the full-screen player; it isn't
+diff --git a/src/renderer/store/timestamp.store.ts b/src/renderer/store/timestamp.store.ts
+index 8222ad8..28fae99 100644
+--- a/src/renderer/store/timestamp.store.ts
++++ b/src/renderer/store/timestamp.store.ts
+@@ -3,8 +3,7 @@ import { useEffect, useState } from 'react';
+ import { subscribeWithSelector } from 'zustand/middleware';
+ import { createWithEqualityFn } from 'zustand/traditional';
+ 
+-const PLAYER_TIMESTAMP_POLL_INTERVAL_MS = 500;
+-const PLAYER_TIMESTAMP_PERSIST_MS = 5000;
++const PLAYER_TIMESTAMP_PERSIST_MS = 15000;
+ const PLAYER_TIMESTAMP_KEY = 'player-timestamp';
+ 
+ interface TimestampState {
+@@ -24,8 +23,8 @@ const writeTimestamp = (timestamp: number) => {
+ };
+ 
+ const scheduleTimestampPersist = (timestamp: number) => {
++    const jumped = timestamp < latestTimestamp || Math.abs(timestamp - latestTimestamp) > 6;
+     latestTimestamp = timestamp;
+-    const jumped = timestamp < lastPersistedValue || Math.abs(timestamp - lastPersistedValue) > 2;
+     const due = Date.now() - lastPersistedAt >= PLAYER_TIMESTAMP_PERSIST_MS;
+ 
+     if (jumped || due) {
+@@ -101,25 +100,27 @@ export const usePlayerProgress = () => {
+     return useTimestampStoreBase((state) => state.timestamp);
+ };
+ 
++// Coalesce progress label and slider renders while Wayland withholds frames.
++// Playback, scrobbling and media keys still receive every timestamp.
+ export const usePlayerTimestamp = () => {
+-    const [timestamp, setLocalTimestamp] = useState(
+-        () => useTimestampStoreBase.getState().timestamp,
+-    );
+-
++    const read = () => useTimestampStoreBase.getState().timestamp;
++    const [timestamp, setTimestamp] = useState(read);
+     useEffect(() => {
+-        const syncTimestamp = () => {
+-            const nextTimestamp = useTimestampStoreBase.getState().timestamp;
+-            setLocalTimestamp((prevTimestamp) =>
+-                prevTimestamp !== nextTimestamp ? nextTimestamp : prevTimestamp,
+-            );
++        let frame = 0;
++        const refresh = () => {
++            if (frame) return;
++            frame = requestAnimationFrame(() => {
++                frame = 0;
++                setTimestamp(useTimestampStoreBase.getState().timestamp);
++            });
++        };
++        const unsubscribe = subscribePlayerProgress(refresh);
++        refresh();
++        return () => {
++            unsubscribe();
++            cancelAnimationFrame(frame);
+         };
+-
+-        syncTimestamp();
+-        const interval = setInterval(syncTimestamp, PLAYER_TIMESTAMP_POLL_INTERVAL_MS);
+-
+-        return () => clearInterval(interval);
+     }, []);
+-
+     return timestamp;
+ };
+ 

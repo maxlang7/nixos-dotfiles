@@ -146,6 +146,12 @@ final: prev: {
       ../artifacts/patches/feishin-carousel-shadow.patch
       ../artifacts/patches/feishin-alt-click-queue.patch
       ../artifacts/patches/feishin-player-hotkeys.patch
+      ../artifacts/patches/feishin-playback-power.patch
+      ../artifacts/patches/feishin-lean.patch
     ];
+    # Coalesce timer wakeups in Feishin and its helper processes only.
+    postFixup = (old.postFixup or "") + ''
+      sed -i '2i echo 50000000 > /proc/self/timerslack_ns || true' "$out/bin/feishin"
+    '';
   });
 }
