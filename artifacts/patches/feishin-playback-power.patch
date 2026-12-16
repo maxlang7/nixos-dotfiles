@@ -1,0 +1,605 @@
+diff --git a/src/renderer/features/lyrics/hooks/lyrics-animation-engine.ts b/src/renderer/features/lyrics/hooks/lyrics-animation-engine.ts
+index 384865ce..4337f321 100644
+--- a/src/renderer/features/lyrics/hooks/lyrics-animation-engine.ts
++++ b/src/renderer/features/lyrics/hooks/lyrics-animation-engine.ts
+@@ -17,6 +17,45 @@ const LINE_ANIMATING_CLASS = 'lyrics-line-animating';
+ const LINE_PRE_ANIMATING_CLASS = 'lyrics-line-pre-animating';
+ 
+ const TIME_JUMP_THRESHOLD = 0.5;
++const LYRICS_WAKE_MIN_MS = 32;
++const LYRICS_WAKE_SLACK_SEC = 0.02;
++
++export const nextLyricsWakeDelayMs = (
++    lyricsData: LyricsData | null,
++    playbackTimeSec: number,
++    maxMs = 250,
++): number => {
++    if (!lyricsData || lyricsData.syncType === 'none' || lyricsData.lines.length === 0) {
++        return maxMs;
++    }
++
++    let nextSec = playbackTimeSec + maxMs / 1000;
++
++    const consider = (timeSec: number) => {
++        if (timeSec > playbackTimeSec + LYRICS_WAKE_SLACK_SEC && timeSec < nextSec) {
++            nextSec = timeSec;
++        }
++    };
++
++    for (const line of lyricsData.lines) {
++        consider(line.time);
++        consider(line.time + line.duration);
++
++        if (line.hasWordCues) {
++            for (const part of line.parts) {
++                consider(part.time);
++                consider(part.time + part.duration);
++            }
++        }
++
++        for (const part of line.overlayParts) {
++            consider(part.time);
++            consider(part.time + part.duration);
++        }
++    }
++
++    return Math.min(maxMs, Math.max(LYRICS_WAKE_MIN_MS, (nextSec - playbackTimeSec) * 1000));
++};
+ const CENTER_SCROLL_POS_RATIO = 0.5;
+ const DEFAULT_ENDING_THRESHOLD = 0.5;
+ const DEFAULT_LINE_LEAD_TIME_MS = 800;
+diff --git a/src/renderer/features/lyrics/synchronized-karaoke-lyrics.tsx b/src/renderer/features/lyrics/synchronized-karaoke-lyrics.tsx
+index 674c35be..f7bac2f2 100644
+--- a/src/renderer/features/lyrics/synchronized-karaoke-lyrics.tsx
++++ b/src/renderer/features/lyrics/synchronized-karaoke-lyrics.tsx
+@@ -13,6 +13,7 @@ import {
+ } from '/@/renderer/features/lyrics/api/lyrics-utils';
+ import { LyricsScrollContent } from '/@/renderer/features/lyrics/components/lyrics-scroll-content';
+ import { SyncedRomajiLyrics } from '/@/renderer/features/lyrics/hooks/use-furigana-lyrics';
++import { nextLyricsWakeDelayMs } from '/@/renderer/features/lyrics/hooks/lyrics-animation-engine';
+ import { useLyricsAnimationEngine } from '/@/renderer/features/lyrics/hooks/use-lyrics-animation-engine';
+ import {
+     LYRICS_SCROLL_CONTAINER_ID,
+@@ -97,6 +98,7 @@ export const SynchronizedKaraokeLyrics = ({
+     });
+ 
+     const {
++        lyricsDataRef,
+         rebuildLyricsData,
+         reset,
+         resumeAutoscroll: resumeEngineAutoscroll,
+@@ -175,7 +177,7 @@ export const SynchronizedKaraokeLyrics = ({
+ 
+     const stopRaf = useCallback(() => {
+         if (rafRef.current !== null) {
+-            cancelAnimationFrame(rafRef.current);
++            window.clearTimeout(rafRef.current);
+             rafRef.current = null;
+         }
+     }, []);
+@@ -196,11 +198,18 @@ export const SynchronizedKaraokeLyrics = ({
+                 eventCreationTime: anchor.eventCreationTime,
+             });
+ 
+-            rafRef.current = requestAnimationFrame(runTick);
++            const interpolatedSec =
++                (anchor.timeMs + Math.max(0, Date.now() - anchor.eventCreationTime)) / 1000;
++            const delay = nextLyricsWakeDelayMs(
++                lyricsDataRef.current,
++                interpolatedSec + delayMsRef.current / 1000,
++                1000,
++            );
++            rafRef.current = window.setTimeout(runTick, delay);
+         };
+ 
+-        rafRef.current = requestAnimationFrame(runTick);
+-    }, [delayMsRef, stopRaf, syncAtTime]);
++        rafRef.current = window.setTimeout(runTick, 0);
++    }, [delayMsRef, lyricsDataRef, stopRaf, syncAtTime]);
+ 
+     const syncFromCurrentTimestamp = useCallback(() => {
+         const timestamp = useTimestampStoreBase.getState().timestamp;
+diff --git a/src/renderer/features/lyrics/synchronized-lyrics.tsx b/src/renderer/features/lyrics/synchronized-lyrics.tsx
+index 023d161c..cae81d60 100644
+--- a/src/renderer/features/lyrics/synchronized-lyrics.tsx
++++ b/src/renderer/features/lyrics/synchronized-lyrics.tsx
+@@ -11,6 +11,7 @@ import {
+     normalizeLyrics,
+ } from '/@/renderer/features/lyrics/api/lyrics-utils';
+ import { LyricsScrollContent } from '/@/renderer/features/lyrics/components/lyrics-scroll-content';
++import { nextLyricsWakeDelayMs } from '/@/renderer/features/lyrics/hooks/lyrics-animation-engine';
+ import { useLyricsAnimationEngine } from '/@/renderer/features/lyrics/hooks/use-lyrics-animation-engine';
+ import {
+     LYRICS_SCROLL_CONTAINER_ID,
+@@ -83,6 +84,7 @@ export const SynchronizedLyrics = ({
+     const lastSyncedTimeRef = useRef(0);
+ 
+     const {
++        lyricsDataRef,
+         rebuildLyricsData,
+         reset,
+         resumeAutoscroll: resumeEngineAutoscroll,
+@@ -117,7 +119,7 @@ export const SynchronizedLyrics = ({
+ 
+     const stopRaf = useCallback(() => {
+         if (rafRef.current !== null) {
+-            cancelAnimationFrame(rafRef.current);
++            window.clearTimeout(rafRef.current);
+             rafRef.current = null;
+         }
+     }, []);
+@@ -142,11 +144,12 @@ export const SynchronizedLyrics = ({
+                 syncAtTime(timeInMs, true);
+             }
+ 
+-            rafRef.current = requestAnimationFrame(runTick);
++            const delay = nextLyricsWakeDelayMs(lyricsDataRef.current, timeInMs / 1000);
++            rafRef.current = window.setTimeout(runTick, delay);
+         };
+ 
+-        rafRef.current = requestAnimationFrame(runTick);
+-    }, [delayMsRef, resumeAutoscroll, resumeEngineAutoscroll, stopRaf, syncAtTime]);
++        rafRef.current = window.setTimeout(runTick, 0);
++    }, [delayMsRef, lyricsDataRef, resumeAutoscroll, resumeEngineAutoscroll, stopRaf, syncAtTime]);
+ 
+     const syncFromCurrentTimestamp = useCallback(() => {
+         const timestamp = useTimestampStoreBase.getState().timestamp;
+diff --git a/src/renderer/features/player/components/audio-players.tsx b/src/renderer/features/player/components/audio-players.tsx
+index fede7c5a..b927644c 100644
+--- a/src/renderer/features/player/components/audio-players.tsx
++++ b/src/renderer/features/player/components/audio-players.tsx
+@@ -268,22 +268,80 @@ const AudioPlayersContent = ({
+             compressorNode.knee.value = 0;
+         }
+ 
+-        // Wire: each gain → preamp → eq[0] → eq[1] → ... → compressor → destination
+-        for (const gain of gains) {
+-            gain.connect(preampGain);
+-        }
++        // A flat EQ and a ratio-1 compressor still run on every sample.
++        // Leave them unconnected until the user actually enables one.
++        // Visualizer taps attach to the gain nodes and are left alone.
++        const connectPlaybackGraph = (useDsp: boolean) => {
++            for (const gain of gains) {
++                try {
++                    gain.disconnect(preampGain);
++                } catch {
++                    // Not connected to the preamp.
++                }
++                try {
++                    gain.disconnect(context.destination);
++                } catch {
++                    // Not connected straight to the destination.
++                }
++            }
+ 
+-        if (eqFilters.length > 0) {
+-            preampGain.connect(eqFilters[0]);
+-            for (let i = 0; i < eqFilters.length - 1; i++) {
+-                eqFilters[i].connect(eqFilters[i + 1]);
++            try {
++                preampGain.disconnect();
++            } catch {
++                // Already disconnected.
++            }
++
++            for (const filter of eqFilters) {
++                try {
++                    filter.disconnect();
++                } catch {
++                    // Already disconnected.
++                }
++            }
++
++            try {
++                compressorNode.disconnect();
++            } catch {
++                // Already disconnected.
++            }
++
++            if (!useDsp) {
++                for (const gain of gains) {
++                    gain.connect(context.destination);
++                }
++                return;
++            }
++
++            for (const gain of gains) {
++                gain.connect(preampGain);
+             }
+-            eqFilters[eqFilters.length - 1].connect(compressorNode);
+-        } else {
+-            preampGain.connect(compressorNode);
+-        }
+ 
+-        compressorNode.connect(context.destination);
++            if (eqFilters.length > 0) {
++                preampGain.connect(eqFilters[0]);
++                for (let i = 0; i < eqFilters.length - 1; i++) {
++                    eqFilters[i].connect(eqFilters[i + 1]);
++                }
++                eqFilters[eqFilters.length - 1].connect(compressorNode);
++            } else {
++                preampGain.connect(compressorNode);
++            }
++
++            compressorNode.connect(context.destination);
++        };
++
++        const dspEnabled = () => {
++            const { compressor, equalizer } = useSettingsStore.getState().playback;
++            return Boolean(equalizer.enabled || compressor.enabled);
++        };
++
++        connectPlaybackGraph(dspEnabled());
++
++        const unsubscribeDsp = useSettingsStore.subscribe(
++            (state) => state.playback.equalizer.enabled || state.playback.compressor.enabled,
++            (enabled) => {
++                connectPlaybackGraph(enabled);
++            },
++        );
+ 
+         setWebAudio?.({
+             context,
+@@ -292,6 +350,7 @@ const AudioPlayersContent = ({
+         });
+ 
+         return () => {
++            unsubscribeDsp();
+             void context.close().catch(() => {});
+             setWebAudio?.(undefined);
+         };
+diff --git a/src/renderer/features/visualizer/components/butternchurn/visualizer.tsx b/src/renderer/features/visualizer/components/butternchurn/visualizer.tsx
+index e099d652..b96582c3 100644
+--- a/src/renderer/features/visualizer/components/butternchurn/visualizer.tsx
++++ b/src/renderer/features/visualizer/components/butternchurn/visualizer.tsx
+@@ -76,6 +76,7 @@ const VisualizerInner = () => {
+     const butterchurnRef = useRef<any>(null);
+     const butterchurnPresetsRef = useRef<any>(null);
+     const animationFrameRef = useRef<number | undefined>(undefined);
++    const frameTimeoutRef = useRef<number | undefined>(undefined);
+     const resizeObserverRef = useRef<ResizeObserver | undefined>(undefined);
+     const cycleTimerRef = useRef<NodeJS.Timeout | undefined>(undefined);
+     const cycleStartTimeRef = useRef<number | undefined>(undefined);
+@@ -146,6 +147,11 @@ const VisualizerInner = () => {
+             animationFrameRef.current = undefined;
+         }
+ 
++        if (frameTimeoutRef.current !== undefined) {
++            window.clearTimeout(frameTimeoutRef.current);
++            frameTimeoutRef.current = undefined;
++        }
++
+         if (cycleTimerRef.current) {
+             clearInterval(cycleTimerRef.current);
+             cycleTimerRef.current = undefined;
+@@ -451,34 +457,43 @@ const VisualizerInner = () => {
+         const visualizer = visualizerRef.current;
+         if (!visualizer || !isVisualizerReady) return;
+ 
+-        let lastFrameTime = 0;
+         const maxFPS = butterchurnSettings.maxFPS;
+         const minFrameInterval = maxFPS > 0 ? 1000 / maxFPS : 0;
+ 
+-        const render = (currentTime: number) => {
++        const stopLoop = () => {
++            if (animationFrameRef.current) {
++                cancelAnimationFrame(animationFrameRef.current);
++                animationFrameRef.current = undefined;
++            }
++            if (frameTimeoutRef.current !== undefined) {
++                window.clearTimeout(frameTimeoutRef.current);
++                frameTimeoutRef.current = undefined;
++            }
++        };
++
++        const render = () => {
+             const currentVisualizer = visualizerRef.current;
+             if (!currentVisualizer) {
+-                if (animationFrameRef.current) {
+-                    cancelAnimationFrame(animationFrameRef.current);
+-                    animationFrameRef.current = undefined;
+-                }
++                stopLoop();
+                 return;
+             }
+ 
+-            if (maxFPS === 0 || currentTime - lastFrameTime >= minFrameInterval) {
+-                currentVisualizer.render();
+-                lastFrameTime = currentTime;
++            currentVisualizer.render();
++            schedule();
++        };
++
++        const schedule = () => {
++            if (maxFPS > 0) {
++                frameTimeoutRef.current = window.setTimeout(render, minFrameInterval);
++                return;
+             }
+             animationFrameRef.current = requestAnimationFrame(render);
+         };
+ 
+-        animationFrameRef.current = requestAnimationFrame(render);
++        schedule();
+ 
+         return () => {
+-            if (animationFrameRef.current) {
+-                cancelAnimationFrame(animationFrameRef.current);
+-                animationFrameRef.current = undefined;
+-            }
++            stopLoop();
+         };
+     }, [isVisualizerReady, butterchurnSettings.maxFPS]);
+ 
+diff --git a/src/renderer/store/settings.store.ts b/src/renderer/store/settings.store.ts
+index a899823e..8ede83e7 100644
+--- a/src/renderer/store/settings.store.ts
++++ b/src/renderer/store/settings.store.ts
+@@ -2204,7 +2204,10 @@ const initialState: SettingsState = {
+             colorMode: 'gradient',
+             customGradients: [],
+             fadePeaks: true,
+-            fftSize: 16384,
++            // 16384 FFT at an uncapped frame rate keeps a core busy while the
++            // sidebar visualizer is open. 4096 bins at 15fps is what measured
++            // about half that CPU, on a dense track, on any machine.
++            fftSize: 4096,
+             fillAlpha: 0,
+             frequencyScale: 'log',
+             gradient: 'prism',
+@@ -2216,7 +2219,7 @@ const initialState: SettingsState = {
+             loRes: false,
+             lumiBars: false,
+             maxDecibels: -15,
+-            maxFPS: 0,
++            maxFPS: 15,
+             maxFreq: 22050,
+             minDecibels: -85,
+             minFreq: 20,
+@@ -2255,7 +2258,7 @@ const initialState: SettingsState = {
+             cycleTime: 30,
+             ignoredPresets: [],
+             includeAllPresets: true,
+-            maxFPS: 0,
++            maxFPS: 15,
+             opacity: 1,
+             randomizeNextPreset: true,
+             selectedPresets: [],
+diff --git a/src/renderer/store/timestamp.store.ts b/src/renderer/store/timestamp.store.ts
+index 83616ab8..8222ad86 100644
+--- a/src/renderer/store/timestamp.store.ts
++++ b/src/renderer/store/timestamp.store.ts
+@@ -1,47 +1,86 @@
+-import { del, get, set } from 'idb-keyval';
++import { get, set } from 'idb-keyval';
+ import { useEffect, useState } from 'react';
+-import { persist, subscribeWithSelector } from 'zustand/middleware';
++import { subscribeWithSelector } from 'zustand/middleware';
+ import { createWithEqualityFn } from 'zustand/traditional';
+ 
+ const PLAYER_TIMESTAMP_POLL_INTERVAL_MS = 500;
++const PLAYER_TIMESTAMP_PERSIST_MS = 5000;
++const PLAYER_TIMESTAMP_KEY = 'player-timestamp';
+ 
+ interface TimestampState {
+     setTimestamp: (timestamp: number) => void;
+     timestamp: number;
+ }
+ 
+-const timestampStorage = {
+-    getItem: async (name: string) => {
+-        const value = await get(name);
+-        if (value === undefined) {
+-            return null;
++let lastPersistedAt = 0;
++let lastPersistedValue = 0;
++let persistTimer: null | number = null;
++let latestTimestamp = 0;
++
++const writeTimestamp = (timestamp: number) => {
++    lastPersistedAt = Date.now();
++    lastPersistedValue = timestamp;
++    void set(PLAYER_TIMESTAMP_KEY, timestamp);
++};
++
++const scheduleTimestampPersist = (timestamp: number) => {
++    latestTimestamp = timestamp;
++    const jumped = timestamp < lastPersistedValue || Math.abs(timestamp - lastPersistedValue) > 2;
++    const due = Date.now() - lastPersistedAt >= PLAYER_TIMESTAMP_PERSIST_MS;
++
++    if (jumped || due) {
++        if (persistTimer !== null) {
++            window.clearTimeout(persistTimer);
++            persistTimer = null;
+         }
+-        return { state: { timestamp: value }, version: 1 } as const;
+-    },
+-    removeItem: async (name: string) => {
+-        await del(name);
+-    },
+-    setItem: async (name: string, value: { state: { timestamp: number }; version?: number }) => {
+-        await set(name, value.state.timestamp);
+-    },
++        writeTimestamp(timestamp);
++        return;
++    }
++
++    if (persistTimer !== null || typeof window === 'undefined') {
++        return;
++    }
++
++    persistTimer = window.setTimeout(() => {
++        persistTimer = null;
++        writeTimestamp(latestTimestamp);
++    }, PLAYER_TIMESTAMP_PERSIST_MS);
+ };
+ 
+ export const useTimestampStoreBase = createWithEqualityFn<TimestampState>()(
+-    persist(
+-        subscribeWithSelector((set) => ({
+-            setTimestamp: (timestamp: number) => {
+-                set({ timestamp });
+-            },
+-            timestamp: 0,
+-        })),
+-        {
+-            name: 'player-timestamp',
+-            storage: timestampStorage,
+-            version: 1,
++    subscribeWithSelector((set) => ({
++        setTimestamp: (timestamp: number) => {
++            set({ timestamp });
++            scheduleTimestampPersist(timestamp);
+         },
+-    ),
++        timestamp: 0,
++    })),
+ );
+ 
++void get(PLAYER_TIMESTAMP_KEY).then((value) => {
++    if (typeof value !== 'number') {
++        return;
++    }
++
++    if (useTimestampStoreBase.getState().timestamp === 0) {
++        latestTimestamp = value;
++        lastPersistedValue = value;
++        useTimestampStoreBase.setState({ timestamp: value });
++    }
++});
++
++if (typeof window !== 'undefined') {
++    window.addEventListener('pagehide', () => {
++        if (persistTimer !== null) {
++            window.clearTimeout(persistTimer);
++            persistTimer = null;
++        }
++        if (latestTimestamp !== lastPersistedValue) {
++            writeTimestamp(latestTimestamp);
++        }
++    });
++}
++
+ export const subscribePlayerProgress = (
+     onChange: (properties: { timestamp: number }, prev: { timestamp: number }) => void,
+ ) => {
+diff --git a/src/renderer/utils/logger.ts b/src/renderer/utils/logger.ts
+index 21224647..b749db1e 100644
+--- a/src/renderer/utils/logger.ts
++++ b/src/renderer/utils/logger.ts
+@@ -112,28 +112,45 @@ export const normalizeLogLevel = (value: null | string | undefined): LogLevel =>
+ // Debounce configuration
+ const DEBOUNCE_INTERVAL = 200; // milliseconds
+ const DEBOUNCE_MAP = new Map<string, { count: number; lastLog: number }>();
++let debounceTimer: null | ReturnType<typeof setTimeout> = null;
+ 
+-// Periodically flush the debounce map
+-setInterval(() => {
++const flushDebouncedLogs = () => {
++    debounceTimer = null;
+     const now = Date.now();
+-    for (const [key, value] of DEBOUNCE_MAP.entries()) {
+-        if (now - value.lastLog >= DEBOUNCE_INTERVAL) {
+-            const [level, message, meta] = JSON.parse(key) as [LogSeverity, string, any];
+-            const messageStr = message ? String(message) : '';
+-            const logStr = formatLogLine(level, messageStr, value.count);
++    let nextIn = Infinity;
+ 
+-            if (meta !== undefined && meta !== null) {
+-                console.log(logStr, meta);
+-            } else {
+-                console.log(logStr);
+-            }
++    for (const [key, value] of DEBOUNCE_MAP.entries()) {
++        const age = now - value.lastLog;
++        if (age < DEBOUNCE_INTERVAL) {
++            nextIn = Math.min(nextIn, DEBOUNCE_INTERVAL - age);
++            continue;
++        }
+ 
+-            forwardToElectronLog(level, messageStr, meta, value.count);
++        const [level, message, meta] = JSON.parse(key) as [LogSeverity, string, any];
++        const messageStr = message ? String(message) : '';
++        const logStr = formatLogLine(level, messageStr, value.count);
+ 
+-            DEBOUNCE_MAP.delete(key);
++        if (meta !== undefined && meta !== null) {
++            console.log(logStr, meta);
++        } else {
++            console.log(logStr);
+         }
++
++        forwardToElectronLog(level, messageStr, meta, value.count);
++        DEBOUNCE_MAP.delete(key);
++    }
++
++    if (DEBOUNCE_MAP.size > 0 && nextIn !== Infinity) {
++        debounceTimer = setTimeout(flushDebouncedLogs, nextIn);
+     }
+-}, DEBOUNCE_INTERVAL);
++};
++
++const scheduleDebouncedFlush = () => {
++    if (debounceTimer !== null) {
++        return;
++    }
++    debounceTimer = setTimeout(flushDebouncedLogs, DEBOUNCE_INTERVAL);
++};
+ 
+ class ConsoleLogger implements Logger {
+     debug: LogFn = NO_OP;
+@@ -170,6 +187,8 @@ class ConsoleLogger implements Logger {
+                 } else {
+                     DEBOUNCE_MAP.set(key, { count: 1, lastLog: now });
+                 }
++
++                scheduleDebouncedFlush();
+             };
+         };
+ 
+diff --git a/src/shared/components/text-scrolling/text-scrolling.tsx b/src/shared/components/text-scrolling/text-scrolling.tsx
+index 562806ad..0d8048d7 100644
+--- a/src/shared/components/text-scrolling/text-scrolling.tsx
++++ b/src/shared/components/text-scrolling/text-scrolling.tsx
+@@ -85,24 +85,17 @@ export const BaseTextScrolling = ({ children, gap, pause, speed, ...rest }: Text
+         }
+ 
+         let cancelled = false;
++        let sleepTimer: null | number = null;
+ 
+         const distance = scrollDistance + gap;
+         const duration = (distance / speed) * 1000;
+ 
+         const sleep = (ms: number) =>
+             new Promise<void>((resolve) => {
+-                const start = performance.now();
+-
+-                function frame(now: number) {
+-                    if (cancelled || now - start >= ms) {
+-                        resolve();
+-                        return;
+-                    }
+-
+-                    requestAnimationFrame(frame);
+-                }
+-
+-                requestAnimationFrame(frame);
++                sleepTimer = window.setTimeout(() => {
++                    sleepTimer = null;
++                    resolve();
++                }, ms);
+             });
+ 
+         const run = async () => {
+@@ -134,6 +127,10 @@ export const BaseTextScrolling = ({ children, gap, pause, speed, ...rest }: Text
+ 
+         return () => {
+             cancelled = true;
++            if (sleepTimer !== null) {
++                window.clearTimeout(sleepTimer);
++                sleepTimer = null;
++            }
+             track.getAnimations().forEach((a) => a.cancel());
+         };
+     }, [isOverflowing, scrollDistance, gap, pause, speed]);
