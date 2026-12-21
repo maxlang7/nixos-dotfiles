@@ -219,6 +219,10 @@ def networkmanager_unmanages_device(name):
     return result.returncode == 0 and result.stdout.strip().lower() == "no"
 
 
+def wifi_radio_enabled():
+    return run(["nmcli", "-g", "WIFI", "radio"], check=False).stdout.strip() == "enabled"
+
+
 def get_saved_wifi_profiles(connection_rows):
     profiles = {}
     for _, uuid, kind, _, active in connection_rows:
@@ -237,13 +241,15 @@ def get_saved_wifi_profiles(connection_rows):
 def get_networks(*, rescan=False):
     connection_rows = get_connection_rows()
     profiles = get_saved_wifi_profiles(connection_rows)
-    wifi_output = run(
-        [
-            "nmcli", "-t", "--escape", "yes",
-            "-f", "IN-USE,SSID,SIGNAL,SECURITY",
-            "device", "wifi", "list", "--rescan", "yes" if rescan else "no",
-        ]
-    ).stdout
+    wifi_output = ""
+    if wifi_radio_enabled():
+        wifi_output = run(
+            [
+                "nmcli", "-t", "--escape", "yes",
+                "-f", "IN-USE,SSID,SIGNAL,SECURITY",
+                "device", "wifi", "list", "--rescan", "yes" if rescan else "no",
+            ]
+        ).stdout
     wifi = parse_wifi_rows(wifi_output, profiles)
     vpns = []
     for name, uuid, kind, _, active in connection_rows:
@@ -646,6 +652,7 @@ class NetworkSelect(AudioSelect):
         self.screen = screen
         self.wifi = []
         self.vpns = []
+        self.wifi_enabled = False
         self.wifi_index = 0
         self.vpn_index = 0
         self.focus = 0
@@ -664,6 +671,7 @@ class NetworkSelect(AudioSelect):
     def refresh_networks(self, *, rescan=False):
         previous_wifi = self.selected_wifi.id if self.wifi else None
         previous_vpn = self.selected_vpn.id if self.vpns else None
+        self.wifi_enabled = wifi_radio_enabled()
         self.wifi, self.vpns = get_networks(rescan=rescan)
         self.wifi_index = self.find_index(self.wifi, previous_wifi)
         self.vpn_index = self.find_index(self.vpns, previous_vpn)
@@ -689,7 +697,7 @@ class NetworkSelect(AudioSelect):
         self.draw_box(pane_y, 2, pane_height, pane_width, "Wi-Fi", self.wifi, self.wifi_index, self.focus == 0)
         self.draw_box(pane_y, 2 + pane_width + gap, pane_height, pane_width, "VPNs", self.vpns, self.vpn_index, self.focus == 1)
 
-        buttons = (("Rescan", 2), ("Quit", 3))
+        buttons = (("Turn off" if self.wifi_enabled else "Turn on", 2), ("Rescan", 3), ("Quit", 4))
         rendered_width = sum(len(label) + 4 for label, _ in buttons) + 2
         x = max(2, (width - rendered_width) // 2)
         button_y = height - 5
@@ -796,6 +804,14 @@ class NetworkSelect(AudioSelect):
         elif self.focus == 1:
             self.toggle_vpn()
         elif self.focus == 2:
+            target = "off" if self.wifi_enabled else "on"
+            result = run(["nmcli", "radio", "wifi", target], check=False)
+            if result.returncode == 0:
+                self.refresh_networks()
+                self.status = f"Wi-Fi turned {target}."
+            else:
+                self.status = result.stderr.strip() or f"Could not turn Wi-Fi {target}."
+        elif self.focus == 3:
             self.status = "Scanning for Wi-Fi networks…"
             self.draw()
             try:
@@ -825,9 +841,9 @@ class NetworkSelect(AudioSelect):
                 self.focus = 2
                 self.activate()
             elif key in (curses.KEY_LEFT, curses.KEY_BTAB):
-                self.focus = (self.focus - 1) % 4
+                self.focus = (self.focus - 1) % 5
             elif key in (curses.KEY_RIGHT, 9):
-                self.focus = (self.focus + 1) % 4
+                self.focus = (self.focus + 1) % 5
             elif key == curses.KEY_UP:
                 self.move_vertical(-1)
             elif key == curses.KEY_DOWN:
