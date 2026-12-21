@@ -15,6 +15,7 @@
     // "custom/tree",
     // "custom/nixos",
     // "custom/timer",
+    "backlight",
     "custom/codex-usage-cmu",
     "custom/grok-usage",
     "custom/capture"
@@ -67,6 +68,10 @@
   //   "exec-if": "which uairctl",
   //   "exec": "uairctl fetch '{\"text\":\"{time}\",\"class\":\"{state}\",\"percentage\":{percent}}'"
   // },
+  "backlight": {
+    "format": "☀ {percent}%",
+    "tooltip-format": "Screen brightness: {percent}%"
+  },
   "custom/codex-usage-cmu": {
     "exec": "CODEX_HOME=/home/maxlang/.codex /etc/nixos/artifacts/scripts/codex-usage.sh CMU '⚙'",
     "return-type": "json",
