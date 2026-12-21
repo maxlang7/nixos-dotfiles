@@ -68,6 +68,7 @@
         google-chrome
         anki
         cloudflared
+        zotero
       ])
 
 
