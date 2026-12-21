@@ -1,0 +1,54 @@
+--- a/src/main/features/core/player/index.ts
++++ b/src/main/features/core/player/index.ts
+@@ -254,10 +254,10 @@
+ const QUIT_TIMEOUT_MS = 3000;
+ 
+ const killMpvProcess = (mpv: MpvAPI) => {
+-    const mpvProcess = (mpv as any).process || (mpv as any).mpvProcess;
++    const mpvProcess = (mpv as any).mpvPlayer;
+     if (mpvProcess && typeof mpvProcess.kill === 'function') {
+         try {
+-            mpvProcess.kill('SIGTERM');
++            mpvProcess.kill('SIGKILL');
+         } catch (killErr) {
+             mpvLog({ action: 'Failed to kill mpv process' }, killErr as NodeMpvError);
+         }
+@@ -338,12 +338,7 @@
+             // Clean up previous mpv instance
+             suppressRendererPlaybackEvents = true;
+             playbackEventGeneration += 1;
+-            getMpvInstance()?.stop();
+-            getMpvInstance()
+-                ?.quit()
+-                .catch((error) => {
+-                    mpvLog({ action: 'Failed to quit existing MPV' }, error);
+-                });
++            await quit(getMpvInstance());
+             mpvInstance = null;
+ 
+             mpvCreatePromise = createMpv(data);
+@@ -774,14 +769,11 @@
+     const instance = getMpvInstance();
+     if (instance) {
+         try {
+-            if (!force) {
+-                await instance.stop();
+-            }
+             await quit(instance);
+         } catch (err: any | NodeMpvError) {
+             mpvLog({ action: `Failed to cleanup mpv` }, err);
+             // Force kill as fallback
+-            const mpvProcess = (instance as any).process || (instance as any).mpvProcess;
++            const mpvProcess = (instance as any).mpvPlayer;
+             if (mpvProcess && typeof mpvProcess.kill === 'function') {
+                 try {
+                     mpvProcess.kill('SIGKILL');
+@@ -832,7 +824,7 @@
+     const instance = getMpvInstance();
+     if (instance) {
+         // Try to access and kill the process directly
+-        const mpvProcess = (instance as any).process || (instance as any).mpvProcess;
++        const mpvProcess = (instance as any).mpvPlayer;
+         if (mpvProcess && typeof mpvProcess.kill === 'function') {
+             try {
+                 mpvProcess.kill('SIGKILL');
