@@ -10,7 +10,6 @@ use std::{
     path::PathBuf,
     time::Duration as Timeout,
 };
-pub const EMAIL: &str = "65080216+maxlang7@users.noreply.github.com";
 pub fn s(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or_default().to_owned()
 }
@@ -143,7 +142,7 @@ fn client() -> Result<Client> {
 }
 pub fn account_label(cache: &Cache) -> &str {
     if cache.account.is_empty() {
-        EMAIL
+        "CMU Workspace"
     } else {
         &cache.account
     }
@@ -160,9 +159,26 @@ fn parse_color(value: &str) -> Option<[u8; 3]> {
     ])
 }
 fn token(client: &Client) -> Result<String> {
-    let path = PathBuf::from(std::env::var("HOME")?).join(format!(
-        ".config/google-workspace-cmu/credentials/{EMAIL}.json"
-    ));
+    let directory = PathBuf::from(std::env::var("HOME")?)
+        .join(".config/google-workspace-cmu/credentials");
+    let path = if let Some(path) = std::env::var_os("CALENDAR_TUI_CREDENTIALS") {
+        PathBuf::from(path)
+    } else {
+        let mut credentials = fs::read_dir(directory)
+            .context("Missing CMU Workspace credentials")?
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension().is_some_and(|ext| ext == "json")
+                    && path.file_stem().is_some_and(|stem| stem.to_string_lossy().contains('@'))
+            });
+        let path = credentials.next().context("Missing CMU Workspace credentials")?;
+        if credentials.next().is_some() {
+            bail!("Multiple CMU Workspace accounts found. Set CALENDAR_TUI_CREDENTIALS.");
+        }
+        path
+    };
     let data: Value =
         serde_json::from_slice(&fs::read(path).context("Missing CMU Workspace credentials")?)?;
     let expiry = s(&data, "expiry");

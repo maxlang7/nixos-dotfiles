@@ -17,7 +17,7 @@ in {
     enable = true;
     flake = "/run/nixos-upgrade/source#Aragorn";
     upgrade = false;
-    flags = [ "-L" ];
+    flags = [ "-L" "--impure" ];
     dates = "04:00"; # system timezone is America/New_York
     randomizedDelaySec = "0";
     persistent = true;

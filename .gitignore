@@ -3,11 +3,10 @@
 nohup.out
 /artifacts/keys
 
-# sops: NEVER commit the age PRIVATE key. Only .sops.yaml (public recipients)
-# and the encrypted secrets.yaml belong in git.
-/artifacts/sops/age/keys.txt
-/artifacts/sops/age/*.bak
-/artifacts/sops/PLAINTEXT-REFERENCE.md
+/private/
+/artifacts/sops/
+/artifacts/claude/
+/artifacts/brave/Bookmarks.json
 
 /.Trash-1000
 

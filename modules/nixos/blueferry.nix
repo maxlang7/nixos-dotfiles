@@ -53,16 +53,6 @@ in
 
   environment.systemPackages = [ blueferrySetCod ];
 
-  # The paired phone address stays encrypted at rest and out of the Nix store.
-  sops.secrets."blueferry-mac" = {
-    sopsFile = ../../artifacts/sops/secrets/blueferry.yaml;
-    format = "yaml";
-    key = "blueferry-mac";
-    owner = user;
-    group = "users";
-    mode = "0400";
-  };
-
   # Only the narrowly sandboxed helper can receive this Polkit authorization.
   systemd.services."blueferry-btmgmt-set-class@" = {
     description = "Set Bluetooth adapter hci%i class for BlueFerry";

@@ -1,4 +1,4 @@
-module example.invalid/blueferry-beeper
+module github.com/maxlang7/nixos-dotfiles/packages/blueferry-beeper
 
 go 1.26.0
 

@@ -3,6 +3,7 @@
 import html
 import json
 import subprocess
+from pathlib import Path
 
 
 def run(*args):
@@ -15,11 +16,13 @@ devices = [line.split(":", 2) for line in run(
 ).splitlines()]
 wifi = next((dev for dev, kind, state in devices
              if kind == "wifi" and state == "connected"), None)
-link = run("ip", "-o", "link", "show", "dev", "private-vpn")
+interface_path = Path("/etc/nixos/private/vpn-interface")
+interface = interface_path.read_text().strip() if interface_path.is_file() else ""
+link = run("ip", "-o", "link", "show", "dev", interface) if interface else ""
 flags = link.partition("<")[2].partition(">")[0].split(",")
-routes = run("ip", "-4", "route", "show", "dev", "private-vpn") if "UP" in flags else ""
+routes = run("ip", "-4", "route", "show", "dev", interface) if "UP" in flags else ""
 vpn = "UP" in flags and bool(routes)
-tooltip = "VPN: private-vpn interface up with routes" if vpn else "VPN: private-vpn unavailable"
+tooltip = "VPN: tunnel interface up with routes" if vpn else "VPN: tunnel unavailable"
 if routes:
     tooltip += "\n" + routes
 

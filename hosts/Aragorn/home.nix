@@ -31,7 +31,6 @@ in
   imports =
     [
       ../../modules/home_manager/audio.nix
-      ../../modules/home_manager/rclone.nix
       ../../modules/home_manager/yazi.nix
       ../../modules/home_manager/zsh.nix
       ../../modules/home_manager/taskwarrior.nix

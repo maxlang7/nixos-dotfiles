@@ -30,7 +30,7 @@ I've curated a set of tools that prioritize speed, efficiency, and aesthetics (g
 | **Launcher** | [Rofi](https://github.com/davatorium/rofi) | App launching plus custom menus: bluetooth, audio mixer, timers, lofi beats. |
 | **Music** | [Feishin](https://github.com/jeffvli/feishin) + [Navidrome](https://www.navidrome.org/) | Feishin as the player, streaming from a self-hosted Navidrome server with Last.fm scrobbling. |
 | **Messaging** | [Chord](https://github.com/maxlang7/chord/) | Custom build way to have all my communication apps in one place (with a declarative gruvbox theme), plus an iMessage bridge to my phone through bluetooth. |
-| **Secrets** | [sops-nix](https://github.com/Mic92/sops-nix) | Encrypted secrets committed right in the repo (age-encrypted). |
+| **Secrets** | [sops-nix](https://github.com/Mic92/sops-nix) | Encrypted secrets kept in a local configuration directory. |
 | **VPN** | [WireGuard](https://www.wireguard.com/) | Tunnel with DNS pushed via resolvectl. |
 | **Sync** | [Syncthing](https://syncthing.net/) | Keeps documents and books in sync across machines. |
 
@@ -100,6 +100,8 @@ nixos-rebuild dry-build --flake /etc/nixos#Aragorn
 /etc/nixos/artifacts/scripts/nixos-rebuild-waybar.sh start
 ```
 
-> **Note on secrets:** `sops-nix` expects an age private key at `artifacts/sops/age/keys.txt`, which is gitignored. Building without secrets requires disabling every module that consumes them as well as the sops module and flake input. Removing only the input and import is insufficient.
+For a machine with a local module at `/etc/nixos/private/system.nix`, add
+`--impure` to the rebuild command to load that module. The public flake can
+build without it. Keep local machine settings and credentials outside Git.
 
 *“Brevity is the soul of wit”*

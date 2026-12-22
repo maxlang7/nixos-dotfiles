@@ -124,10 +124,10 @@ worker() {
         if (( result != 0 )); then
             printf 'T3 settings snapshot failed; rebuild stopped.\n' >&2
         elif [[ "$mode" == update ]]; then
-            sudo -n bash -c 'nix flake update --flake /etc/nixos && nixos-rebuild switch --max-jobs 1 --keep-going --flake /etc/nixos#Aragorn' 2>&1 | tee -a "$log_file"
+            sudo -n bash -c 'nix flake update --flake /etc/nixos && nixos-rebuild switch --impure --max-jobs 1 --keep-going --flake /etc/nixos#Aragorn' 2>&1 | tee -a "$log_file"
             result=${PIPESTATUS[0]}
         else
-            sudo -n nixos-rebuild switch --max-jobs 1 --keep-going --flake /etc/nixos#Aragorn 2>&1 | tee -a "$log_file"
+            sudo -n nixos-rebuild switch --impure --max-jobs 1 --keep-going --flake /etc/nixos#Aragorn 2>&1 | tee -a "$log_file"
             result=${PIPESTATUS[0]}
         fi
     else

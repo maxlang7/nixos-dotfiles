@@ -6,10 +6,8 @@
       ./user.nix
       ./desktop_environment_apps.nix
       ./navidrome.nix
-      ./wireguard.nix
       ./syncthing.nix
       ./autoupgrade.nix
-      ./sops.nix # secrets — comment to disable (see header in sops.nix)
     ];
   boot.loader.timeout = 0;
 

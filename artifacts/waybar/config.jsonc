@@ -157,10 +157,10 @@
   },
   "custom/run-streak": {
     "format": "<span size='90%' rise='0.5pt'>🔥</span>{}",
-    "exec": "echo $(( ( $(date +%s) - $(date -d 'a local date 00:00:00' +%s) ) / 86400 ))",
+    "exec": "bash /etc/nixos/artifacts/scripts/run-streak.sh",
     "interval": 1,
     "tooltip": true,
-    "tooltip-format": "Run streak length (Started a local date)"
+    "tooltip-format": "Run streak length"
   },
   "custom/network": {
     "exec": "python3 /etc/nixos/artifacts/scripts/waybar-network.py",
@@ -170,7 +170,7 @@
     "tooltip": true,
     "on-click": "popup-launch network 1100 700 audio-select network",
     "on-click-right": "popup-launch network 1100 700 audio-select network",
-    "on-click-middle": "if systemctl is-active --quiet wireguard-private-vpn.service; then systemctl stop wireguard-private-vpn.service; else systemctl start wireguard-private-vpn.service; fi"
+    "on-click-middle": "/etc/nixos/artifacts/scripts/toggle-vpn.sh"
   },
 
   "custom/bluetooth": {

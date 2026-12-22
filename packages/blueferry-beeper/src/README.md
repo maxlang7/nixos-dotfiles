@@ -48,7 +48,7 @@ its dependencies, sandbox, restart policy and runtime configuration generation.
 Only activation starts the persistent service.
 
 Beeper registration is external account state. Its generated credentials are
-stored encrypted in `artifacts/sops/secrets/blueferry-beeper.yaml`, decrypted to
+stored encrypted in a local SOPS file, decrypted to
 an owner-only `/run/secrets/blueferry-beeper-config`, and merged with declared
 settings at service start. Tokens never enter the Nix store. The account is bound
 to a hash of the BlueFerry phone address. Changing phones requires an explicit new

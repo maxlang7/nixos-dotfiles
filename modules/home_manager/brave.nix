@@ -4,7 +4,7 @@ let
   profile = "${braveDir}/Default";
   redditThreadReaderSource = ../../artifacts/brave/reddit-thread-reader;
   redditThreadReader = "${config.home.homeDirectory}/.local/share/reddit-thread-reader";
-  bookmarksSnapshot = ../../artifacts/brave/Bookmarks.json;
+  bookmarksSnapshot = "/etc/nixos/private/Bookmarks.json";
 
   # pkgs-unstable.brave no longer exposes `.override`, which
   # `programs.chromium.commandLineArgs` relies on internally. Bake the
@@ -55,14 +55,14 @@ in
   # home.packages = [ pkgs-unstable.ladybird ];
 
   # Seed bookmarks into the profile ONLY on a fresh profile (no existing
-  # Bookmarks file). This restores the 82-bookmark snapshot on a new machine
+  # Bookmarks file). This restores the local snapshot on a new machine
   # without ever clobbering the live, user-editable bookmarks day-to-day.
   # To force a re-apply: quit Brave, delete "${profile}/Bookmarks", rebuild.
   home.activation.seedBraveBookmarks =
     lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      if [ ! -e "${profile}/Bookmarks" ]; then
+      if [ -r "${bookmarksSnapshot}" ] && [ ! -e "${profile}/Bookmarks" ]; then
         run mkdir -p "${profile}"
-        run cp ${bookmarksSnapshot} "${profile}/Bookmarks"
+        run cp "${bookmarksSnapshot}" "${profile}/Bookmarks"
         run chmod u+w "${profile}/Bookmarks"
         echo "seeded Brave bookmarks from snapshot"
       fi

@@ -401,7 +401,7 @@
       ],
       "rule": {
         "ignore_case": true,
-        "regex": "Chemistry|example.invalid|Molecule shapes",
+        "regex": "Chemistry|Molecule shapes",
         "type": "regex"
       },
       "name_pretty": "Work>School>Chemistry",

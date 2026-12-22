@@ -12,8 +12,6 @@
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
 
-    # ── secrets (sops-nix) — comment these two lines to fully disable ──
-    # (also comment ./sops.nix in modules/nixos/maxlang.nix)
     sops-nix.url = "github:Mic92/sops-nix";
     sops-nix.inputs.nixpkgs.follows = "nixpkgs";
 
@@ -32,6 +30,7 @@
   }: let
     system = "x86_64-linux";
     user = "maxlang";
+    privateModule = /etc/nixos/private/system.nix;
     mkNixosSystem = { hostName, modules, homeModules, fallback ? false }: let
       pkgs-current = import nixpkgs-unstable { inherit system; config.allowUnfree = true; };
       pkgs-unstable = import (if fallback then nixpkgs else nixpkgs-unstable) {
@@ -49,10 +48,10 @@
         specialArgs = {
           inherit pkgs-unstable pkgs-current inputs user hostName fallback;
         };
-        modules = modules ++ [
+        modules = modules
+          ++ nixpkgs.lib.optional (hostName != "simple" && builtins.pathExists privateModule) privateModule
+          ++ [
           home-manager.nixosModules.home-manager
-          # sops-nix is pulled in by modules/nixos/sops.nix (self-contained,
-          # so disabling that one import cleanly disables secrets).
           ({ config, pkgs, ... }: let
             home = config.home-manager.users.${user};
             # Use the same packages and rendered settings as the configured apps.
