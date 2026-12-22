@@ -1,6 +1,6 @@
 --- a/src/main/features/core/player/index.ts
 +++ b/src/main/features/core/player/index.ts
-@@ -254,10 +254,10 @@
+@@ -251,10 +251,10 @@
  const QUIT_TIMEOUT_MS = 3000;
  
  const killMpvProcess = (mpv: MpvAPI) => {
@@ -13,10 +13,33 @@
          } catch (killErr) {
              mpvLog({ action: 'Failed to kill mpv process' }, killErr as NodeMpvError);
          }
-@@ -338,12 +338,7 @@
-             // Clean up previous mpv instance
-             suppressRendererPlaybackEvents = true;
-             playbackEventGeneration += 1;
+@@ -323,76 +323,41 @@
+     }
+ });
+
+-ipcMain.handle(
+-    'player-restart',
+-    async (_event, data: { extraParameters?: string[]; properties?: Record<string, any> }) => {
++// A reload can request quit and initialize before the previous IPC call completes.
++// Keep ownership of the shared socket until the previous child has shut down.
++let playerOperations = Promise.resolve();
++const enqueuePlayerOperation = (operation: () => Promise<void>) => {
++    const result = playerOperations.then(operation);
++    playerOperations = result.catch(() => undefined);
++    return result;
++};
++
++const replacePlayer = (data: Parameters<typeof createMpv>[0], restart: boolean) =>
++    enqueuePlayerOperation(async () => {
+         try {
+-            mpvLog({
+-                action: `Attempting to initialize mpv with parameters: ${JSON.stringify(data)}`,
+-                level: 'debug',
+-            });
+-
+-            // Clean up previous mpv instance
+-            suppressRendererPlaybackEvents = true;
+-            playbackEventGeneration += 1;
 -            getMpvInstance()?.stop();
 -            getMpvInstance()
 -                ?.quit()
@@ -25,9 +48,76 @@
 -                });
 +            await quit(getMpvInstance());
              mpvInstance = null;
- 
+-
              mpvCreatePromise = createMpv(data);
-@@ -774,14 +769,11 @@
+-            try {
+-                mpvInstance = await mpvCreatePromise;
+-            } finally {
+-                mpvCreatePromise = null;
+-            }
+-            mpvLog({ action: 'Restarted mpv', toast: 'success' });
+-            setAudioPlayerFallback(false);
+-        } catch (err: any | NodeMpvError) {
+-            mpvLog({ action: 'Failed to restart mpv, falling back to web player' }, err);
+-            setAudioPlayerFallback(true);
+-        }
+-    },
+-);
+-
+-ipcMain.handle(
+-    'player-initialize',
+-    async (_event, data: { extraParameters?: string[]; properties?: Record<string, any> }) => {
+-        try {
+-            mpvLog({
+-                action: `Attempting to initialize mpv with parameters: ${JSON.stringify(data)}`,
+-                level: 'debug',
+-            });
+-            mpvCreatePromise = createMpv(data);
+-            try {
+-                mpvInstance = await mpvCreatePromise;
+-            } finally {
+-                mpvCreatePromise = null;
+-            }
++            mpvInstance = await mpvCreatePromise;
++            if (restart) mpvLog({ action: 'Restarted mpv', toast: 'success' });
+             setAudioPlayerFallback(false);
+         } catch (err: any | NodeMpvError) {
+             mpvLog({ action: 'Failed to initialize mpv, falling back to web player' }, err);
+             setAudioPlayerFallback(true);
+-        }
+-    },
++        } finally {
++            mpvCreatePromise = null;
++        }
++    });
++
++ipcMain.handle('player-restart', (_event, data) => replacePlayer(data, true));
++ipcMain.handle('player-initialize', (_event, data) => replacePlayer(data, false));
++
++ipcMain.on('player-quit', () =>
++    enqueuePlayerOperation(async () => {
++        await quit(getMpvInstance());
++        mpvInstance = null;
++    }),
+ );
+-
+-ipcMain.on('player-quit', async () => {
+-    // stop() also drives playlist-pos to -1; suppress before that so reload does not look like a track end.
+-    suppressRendererPlaybackEvents = true;
+-    playbackEventGeneration += 1;
+-    try {
+-        await getMpvInstance()?.stop();
+-        await quit();
+-    } catch (err: any | NodeMpvError) {
+-        mpvLog({ action: 'Failed to quit mpv' }, err);
+-    } finally {
+-        mpvInstance = null;
+-    }
+-});
+
+ ipcMain.handle('player-is-running', async () => {
+     return getMpvInstance()?.isRunning();
+@@ -767,14 +732,11 @@
      const instance = getMpvInstance();
      if (instance) {
          try {
@@ -43,7 +133,20 @@
              if (mpvProcess && typeof mpvProcess.kill === 'function') {
                  try {
                      mpvProcess.kill('SIGKILL');
-@@ -832,7 +824,7 @@
+@@ -792,7 +754,12 @@
+ // (the connection silently dropped while the network adapter was suspended). Tell
+ // the renderer to reload mpv so it reconnects with a fresh stream instead of staying
+ // stuck on the old, now-dead connection until the app is manually restarted.
++// Linux can report the same wake twice within milliseconds.
++let lastResume = -Infinity;
+ powerMonitor.on('resume', () => {
++    const now = performance.now();
++    if (now - lastResume < 1000) return;
++    lastResume = now;
+     mpvLog({ action: 'System resumed from sleep, notifying renderer to reconnect mpv' });
+     getMainWindow()?.webContents.send('renderer-mpv-reconnect');
+ });
+@@ -825,7 +792,7 @@
      const instance = getMpvInstance();
      if (instance) {
          // Try to access and kill the process directly
