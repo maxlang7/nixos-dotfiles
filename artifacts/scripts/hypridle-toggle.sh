@@ -55,6 +55,9 @@ lighting() (
             unlink "$state_dir/$device"
         fi
     }
+    external_panels() {
+        hyprctl monitors -j | jq -r '.[] | select(.name | startswith("eDP-") | not) | .name'
+    }
     internal_off() {
         while IFS= read -r panel; do
             [[ -n "$panel" ]] && hyprctl dispatch dpms off "$panel" >/dev/null
@@ -67,6 +70,12 @@ lighting() (
                 brightnessctl -d intel_backlight set 50%- >/dev/null
             fi ;;
         lid-close)
+            # Let logind suspend an undocked laptop with the panel available
+            # for Hyprlock's first frame. Only blank it if staying awake.
+            lid_closed || exit 0
+            if ! is_caffeinated && [[ -z $(external_panels) ]]; then
+                exit 0
+            fi
             # Prevent compositor input wake from relighting a closed panel.
             hyprctl keyword misc:key_press_enables_dpms false >/dev/null
             hyprctl keyword misc:mouse_move_enables_dpms false >/dev/null
@@ -75,10 +84,14 @@ lighting() (
         restore-screen)
             if ! lid_closed; then restore_brightness intel_backlight; fi ;;
         wake|lid-open)
-            hyprctl dispatch dpms on >/dev/null
             if lid_closed; then
-                internal_off
+                # Background resumes can repeat before the lid opens. Avoid
+                # power-cycling eDP while the session is locked.
+                while IFS= read -r panel; do
+                    hyprctl dispatch dpms on "$panel" >/dev/null
+                done < <(external_panels)
             else
+                hyprctl dispatch dpms on >/dev/null
                 hyprctl keyword misc:key_press_enables_dpms true >/dev/null
                 hyprctl keyword misc:mouse_move_enables_dpms true >/dev/null
                 restore_brightness intel_backlight
