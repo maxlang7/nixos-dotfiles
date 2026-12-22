@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# waybar custom/battery — text is icon + capacity, tooltip has the electrical detail.
+# waybar custom/battery — show capacity and estimated time, with electrical detail in the tooltip.
 # Framework 13 (BAT1) exposes charge_*/current_now (µAh/µA); some batteries expose
 # energy_*/power_now (µWh/µW) instead, so handle both.
 
@@ -98,5 +98,7 @@ tip=$(printf '%s\n' \
   "$(printf '%-11s %s' 'Cycles' "${cyc:-?}")" \
   "$(printf '%-11s %s %s' 'Cell' "${tech:-?}" "${model:-?}")")
 
-jq -cn --arg t "<span size=\"130%\" rise=\"-1.5pt\">$icon</span> $cap%" --arg tt "$tip" --arg c "$class" --argjson p "${cap:-0}" \
+display_time=""
+[ -n "$eta" ] && display_time=" (${eta% until *})"
+jq -cn --arg t "<span size=\"130%\" rise=\"-1.5pt\">$icon</span> $cap%$display_time" --arg tt "$tip" --arg c "$class" --argjson p "${cap:-0}" \
   '{"text":$t,"tooltip":$tt,"class":$c,"percentage":$p}'
