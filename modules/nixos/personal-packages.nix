@@ -68,7 +68,7 @@
         google-chrome
         anki
         cloudflared
-        zotero
+        (pkgs.callPackage ../../packages/zotero {})
       ])
 
 
