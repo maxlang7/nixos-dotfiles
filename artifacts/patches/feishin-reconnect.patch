@@ -1,0 +1,13 @@
+--- a/src/renderer/main.tsx
++++ b/src/renderer/main.tsx
+@@ -31,6 +31,10 @@
+         persistOptions={{
+             buster: 'feishin',
+             dehydrateOptions: {
++                // Unkeyed mutations lose their function across restarts. Replaying a
++                // backlog of stale playback events on reconnect can exhaust V8.
++                shouldDehydrateMutation: (mutation) =>
++                    mutation.state.isPaused && mutation.options.mutationKey !== undefined,
+                 shouldDehydrateQuery: (query) => {
+                     const isSuccess = query.state.status === 'success';
+                     const isLyricsQueryKey =

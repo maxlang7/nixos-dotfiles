@@ -149,6 +149,8 @@ final: prev: {
       ../artifacts/patches/feishin-playback-power.patch
       ../artifacts/patches/feishin-lean.patch
       ../artifacts/patches/feishin-mpv-cleanup.patch
+      ../artifacts/patches/feishin-reconnect.patch
+      ../artifacts/patches/feishin-playback-stability.patch
     ];
     # Coalesce timer wakeups in Feishin and its helper processes only.
     postFixup = (old.postFixup or "") + ''

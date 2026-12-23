@@ -1,0 +1,138 @@
+--- a/src/main/features/core/player/index.ts
++++ b/src/main/features/core/player/index.ts
+@@ -203,13 +203,36 @@
+         sendRendererPlaybackEvent(channel, ...args);
+     };
+
++    // playlist-pos also reaches -1 after a failed load or explicit stop.
++    // Only a real EOF should advance the renderer queue.
++    let endReason: string | undefined;
++    let loaded = false;
++    const advanceIfReady = () => {
++        // mpv selects entry 1 before it knows whether the stream can open.
++        // Appending another URL on each failed selection can cycle forever.
++        if (loaded && previousPlaylistPos === 1) {
++            loaded = false;
++            sendIfCurrent('renderer-player-auto-next');
++        }
++    };
++    mpv.socket.on('message', (message: { event?: string; reason?: string }) => {
++        if (message.event === 'end-file') {
++            endReason = message.reason;
++            loaded = false;
++        } else if (message.event === 'file-loaded') {
++            endReason = undefined;
++            loaded = true;
++            advanceIfReady();
++        }
++    });
++
+     mpv.on('status', (status) => {
+         if (status.property === 'playlist-pos') {
+             const currentPos = typeof status.value === 'number' ? status.value : undefined;
+
+             // mpv uses playlist-pos = -1 when nothing is playing (ended, cleared, load failure, etc).
+             if (currentPos === -1) {
+-                if (previousPlaylistPos === 0) {
++                if (previousPlaylistPos === 0 && endReason === 'eof') {
+                     sendIfCurrent('renderer-player-track-ended');
+                 }
+                 mpv?.pause();
+@@ -217,13 +240,8 @@
+                 return;
+             }
+
+-            // In our 2-item queue model, playlist-pos should normally be 0.
+-            // When mpv auto-advances to the next track it becomes > 0 (typically 1).
+-            if (typeof currentPos === 'number' && currentPos > 0) {
+-                sendIfCurrent('renderer-player-auto-next');
+-            }
+-
+             previousPlaylistPos = currentPos;
++            advanceIfReady();
+         }
+     });
+
+@@ -464,7 +482,9 @@
+                 await getMpvInstance()?.load(current, 'replace');
+             } catch (error: any | NodeMpvError) {
+                 mpvLog({ action: `Failed to load current song` }, error);
+-                await getMpvInstance()?.play();
++                // play() on idle mpv retries entry zero, even if the server is offline.
++                // Leave the queue in Feishin for an explicit retry.
++                return;
+             }
+
+             if (next) {
+--- a/src/renderer/features/player/audio-player/mpv-player.tsx
++++ b/src/renderer/features/player/audio-player/mpv-player.tsx
+@@ -151,21 +151,34 @@
+         let cancelled = false;
+         let timer: number;
+         let frame = 0;
+-        // Wayland can leave a window focused on a hidden workspace. Request
+-        // progress on the next painted frame, with a fallback for scrobbling.
++        // Keep one frame request pending while the compositor withholds frames.
++        // Stay below the scrobbler's five-second limit in playback time.
++        const fallbackMs = 4000 / Math.max(1, speed ?? 1);
++        let reading = false;
++        const onFrame = () => {
++            frame = 0;
++            void update();
++        };
+         const update = async () => {
++            if (cancelled || reading) return;
++            reading = true;
+             window.clearTimeout(timer);
+-            cancelAnimationFrame(frame);
+             try {
+                 const time = await mpvPlayer.getCurrentTime();
+                 if (!cancelled && time !== undefined) setTimestamp(time);
+             } catch {
+                 // mpv can be idle between tracks.
++            } finally {
++                reading = false;
+             }
+             if (cancelled) return;
++            if (frame) {
++                timer = window.setTimeout(update, fallbackMs);
++                return;
++            }
+             timer = window.setTimeout(() => {
+-                frame = requestAnimationFrame(update);
+-                timer = window.setTimeout(update, 4000 / Math.max(1, speed ?? 1) - 500);
++                frame = requestAnimationFrame(onFrame);
++                timer = window.setTimeout(update, fallbackMs - 500);
+             }, 500);
+         };
+         void update();
+--- a/src/renderer/features/player/mutations/scrobble-mutation.ts
++++ b/src/renderer/features/player/mutations/scrobble-mutation.ts
+@@ -1,4 +1,4 @@
+-import { useMutation, useQueryClient } from '@tanstack/react-query';
++import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
+ import { AxiosError } from 'axios';
+
+ import { api } from '/@/renderer/api';
+@@ -10,7 +10,7 @@
+ export const useSendScrobble = (options?: MutationOptions) => {
+     const queryClient = useQueryClient();
+
+-    return useMutation<ScrobbleResponse, AxiosError, ScrobbleArgs, null>({
++    const mutation = useMutation<ScrobbleResponse, AxiosError, ScrobbleArgs, null>({
+         mutationFn: (args) => {
+             return api.controller.scrobble({
+                 ...args,
+@@ -55,4 +55,12 @@
+         },
+         ...options,
+     });
++
++    // Play counts can wait for connectivity. A stale start/stop report cannot.
++    const mutate: typeof mutation.mutate = (args, callbacks) => {
++        if (args.query.submission || onlineManager.isOnline()) {
++            mutation.mutate(args, callbacks);
++        }
++    };
++    return { ...mutation, mutate };
+ };
