@@ -26,13 +26,13 @@ let
     mimeTypes = [ "x-scheme-handler/msga" ];
   };
 in
-stdenvNoCC.mkDerivation {
+stdenvNoCC.mkDerivation rec {
   pname = "msga";
-  version = "2026-11-17";
+  version = "2026-12-23";
 
   src = fetchurl {
-    url = "https://msga.app/download/msga-linux-x86_64";
-    hash = "sha256-ziuWuzEJFR0Tp/azMBKRRDGLPDzO3pecP9CXLuexeNA=";
+    url = "https://github.com/punarinta/make-slack-great-again/releases/download/${version}/msga-linux-x86_64";
+    hash = "sha256-707392aTjWB7zZROqnSgh2wdTL+2y8pT/V+OATBUOpo=";
   };
 
   icon = fetchurl {
@@ -60,7 +60,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   meta = {
-    description = "Native C++/Qt6 Slack client";
+    description = "Native Slack client";
     homepage = "https://msga.app/";
     license = lib.licenses.gpl3Only;
     mainProgram = "msga";
