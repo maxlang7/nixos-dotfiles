@@ -23,19 +23,6 @@ in
   # Disable that audio/call service while retaining MAP/PBAP and A2DP source.
   hardware.bluetooth.disabledPlugins = [ "hfp" ];
 
-  # BlueZ's monitor in WirePlumber 0.5 does not honor device.disabled itself.
-  # Add the same early exit used by the ALSA monitor, before any audio device
-  # is created. Keep this small and fail the build if upstream changes it.
-  services.pipewire.wireplumber.configPackages = [
-    (pkgs.runCommand "wireplumber-blueferry-no-phone-audio" {
-      nativeBuildInputs = [ pkgs.python3 ];
-    } ''
-      mkdir -p "$out/share/wireplumber/scripts/monitors"
-      python ${../../packages/blueferry/disable-phone-audio.py} \
-        ${pkgs.wireplumber}/share/wireplumber/scripts/monitors/bluez.lua \
-        "$out/share/wireplumber/scripts/monitors/bluez.lua"
-    '')
-  ];
   services.pipewire.wireplumber.extraConfig."zzzz-blueferry-no-phone-audio" = {
     "monitor.bluez.rules" = [
       {

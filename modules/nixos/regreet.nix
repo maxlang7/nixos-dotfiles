@@ -3,13 +3,13 @@
 #
 #  Why this and not sddm: no Qt/QML theme engine to break on updates, and the
 #  whole thing is ~60 lines of declarative config instead of a themed package
-#  override. `programs.regreet.enable` turns on greetd itself and writes the
+#  override. `services.displayManager.regreet.enable` turns on greetd itself and writes the
 #  default_session command (cage -> regreet), so there is no greetd block here.
 #
 #  Session list comes from services.displayManager.sessionPackages, which
 #  programs.hyprland populates — hyprland.desktop shows up automatically.
 {
-  programs.regreet = {
+  services.displayManager.regreet = {
     enable = true;
 
     settings = {

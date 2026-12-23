@@ -55,11 +55,11 @@ in
 
   # T3 Code encrypts saved server connections with the desktop secret store.
   services.gnome.gnome-keyring.enable = true;
-  security.pam.services.greetd.enableGnomeKeyring = true;
+  security.pam.services.login.enableGnomeKeyring = true;
 
-  # Run after pam_systemd and pam_gnome_keyring, before the desktop starts.
+  # Greetd includes the login PAM stack, which starts systemd and GNOME Keyring.
   security.pam.services.greetd.rules.session.tpm-keyring-unlock = {
-    order = config.security.pam.services.greetd.rules.session.gnome_keyring.order + 1;
+    order = config.security.pam.services.greetd.rules.session.login.order + 1;
     control = "optional";
     modulePath = "${pkgs.pam}/lib/security/pam_exec.so";
     args = [ "type=open_session" "quiet" "${unlockAtLogin}" ];
