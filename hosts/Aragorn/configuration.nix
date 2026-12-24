@@ -13,6 +13,7 @@ in
       ./hardware-configuration.nix
       ../../modules/nixos/desktop-common.nix
       ../../modules/nixos/aragorn-packages.nix
+      ./session.nix
       ../../modules/nixos/battery_management.nix
       ../../modules/nixos/graphics.nix
       ../../modules/nixos/terminal_utils.nix

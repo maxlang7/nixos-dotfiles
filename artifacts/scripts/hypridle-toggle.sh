@@ -60,7 +60,7 @@ lighting() (
     }
     internal_off() {
         while IFS= read -r panel; do
-            [[ -n "$panel" ]] && hyprctl dispatch dpms off "$panel" >/dev/null
+            [[ -n "$panel" ]] && hyprctl eval "hl.dispatch(hl.dsp.dpms({action='off', monitor='$panel'}))" >/dev/null
         done < <(hyprctl monitors all -j | jq -r '.[] | select(.name | startswith("eDP-")) | .name')
     }
     case "$action" in
@@ -77,10 +77,10 @@ lighting() (
                 exit 0
             fi
             # Prevent compositor input wake from relighting a closed panel.
-            hyprctl keyword misc:key_press_enables_dpms false >/dev/null
-            hyprctl keyword misc:mouse_move_enables_dpms false >/dev/null
+            hyprctl eval 'hl.config({misc={key_press_enables_dpms=false}})' >/dev/null
+            hyprctl eval 'hl.config({misc={mouse_move_enables_dpms=false}})' >/dev/null
             internal_off ;;
-        display-off) hyprctl dispatch dpms off >/dev/null ;;
+        display-off) hyprctl eval 'hl.dispatch(hl.dsp.dpms({action="off"}))' >/dev/null ;;
         restore-screen)
             if ! lid_closed; then restore_brightness intel_backlight; fi ;;
         wake|lid-open)
@@ -88,12 +88,12 @@ lighting() (
                 # Background resumes can repeat before the lid opens. Avoid
                 # power-cycling eDP while the session is locked.
                 while IFS= read -r panel; do
-                    hyprctl dispatch dpms on "$panel" >/dev/null
+                    hyprctl eval "hl.dispatch(hl.dsp.dpms({action='on', monitor='$panel'}))" >/dev/null
                 done < <(external_panels)
             else
-                hyprctl dispatch dpms on >/dev/null
-                hyprctl keyword misc:key_press_enables_dpms true >/dev/null
-                hyprctl keyword misc:mouse_move_enables_dpms true >/dev/null
+                hyprctl eval 'hl.dispatch(hl.dsp.dpms({action="on"}))' >/dev/null
+                hyprctl eval 'hl.config({misc={key_press_enables_dpms=true}})' >/dev/null
+                hyprctl eval 'hl.config({misc={mouse_move_enables_dpms=true}})' >/dev/null
                 restore_brightness intel_backlight
             fi
             # Release the lighting lock before waiting for Wi-Fi.

@@ -97,9 +97,9 @@ final: prev: {
       if ! hyprctl -j monitors | ${prev.jq}/bin/jq -e --arg workspace "$workspace" '
         any(.[]; .specialWorkspace.name == $workspace)
       ' >/dev/null; then
-        hyprctl dispatch togglespecialworkspace t3code >/dev/null
+        hyprctl eval 'hl.dispatch(hl.dsp.workspace.toggle_special("t3code"))'  >/dev/null
       fi
-      hyprctl dispatch focuswindow "address:$address" >/dev/null
+      hyprctl eval "hl.dispatch(hl.dsp.focus({window='address:$address'}))" >/dev/null
     '';
     waitForShutdown = prev.writeShellScript "t3code-wait-for-shutdown" ''
       # A desktop paired with the background service starts no local server.

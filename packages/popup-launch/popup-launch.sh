@@ -31,6 +31,6 @@ target_workspace=${visible_special:-$regular_workspace}
 
 # Put the popup in the workspace that is already visible. If that is a special
 # workspace, the existing scratchpad never has to hide or change focus.
-hyprctl dispatch exec \
-  "[workspace $target_workspace; float; size $popup_width $popup_height; center; dimaround] ghostty --title=$ghostty_title -e $popup_command" \
-  >/dev/null
+command=$(jq -n --arg command "ghostty --title=$ghostty_title -e $popup_command" '$command')
+workspace=$(jq -n --arg workspace "$target_workspace" '$workspace')
+hyprctl eval "hl.exec_cmd($command, {workspace=$workspace, float=true, size='$popup_width $popup_height', center=true, dim_around=true})" >/dev/null
