@@ -172,9 +172,8 @@ in
 
     gc = {
       automatic = true;
-      dates = "weekly";
-      # Retain a month of system generations for rollback.
-      options = "--delete-older-than 30d";
+      dates = lib.mkForce "daily";
+      options = lib.mkForce "--delete-older-than 7d";
     };
 
     # User-profile retention is handled by modules/home_manager/gc.nix.
@@ -186,6 +185,8 @@ in
 
   boot.loader.timeout = lib.mkForce 4;
 
+  # Bound EFI usage independently of the number of rebuilds this week.
+  boot.loader.systemd-boot.configurationLimit = 5;
   boot.loader.systemd-boot.extraInstallCommands = lib.mkIf (!fallback) ''
     ${pkgs.coreutils}/bin/install -Dm644 ${recovery}/kernel /boot/EFI/aragorn-fallback/linux.efi
     ${pkgs.coreutils}/bin/install -Dm644 ${recovery}/initrd /boot/EFI/aragorn-fallback/initrd
