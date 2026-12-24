@@ -1030,7 +1030,7 @@ index f24c305..2e74340 100644
 +            merge: (saved, current) => {
 +                const state = { ...current, ...(saved as Partial<FullScreenPlayerState>) };
 +                if (state.activeTab === 'visualizer') state.activeTab = 'queue';
-+                return { ...state, visualizerExpanded: false };
++                return { ...state, actions: current.actions, visualizerExpanded: false };
 +            },
              name: 'store_full_screen_player',
              // `visualizerReturnToPlayer` is transient navigation intent used only to route

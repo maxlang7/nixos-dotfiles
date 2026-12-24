@@ -1,0 +1,16 @@
+--- a/src/main/features/core/player/index.ts
++++ b/src/main/features/core/player/index.ts
+@@ -107,4 +107,13 @@
+         '--audio-buffer=2', '--pipewire-buffer=500',
++        '--no-input-terminal', '--no-load-console', '--no-load-stats-overlay',
++        '--no-load-select', '--no-load-positioning', '--no-load-context-menu',
++        '--no-load-commands',
+     ];
++
++    // Feed the audio queue larger blocks without padding the last block.
++    // Leave custom filter chains alone.
++    if (!extraParameters?.some((param) => param.startsWith('--af'))) {
++        parameters.push('--af-add=lavfi=[asetnsamples=n=16384:p=0]');
++    }
+
+     if (!extraParameters?.some((param) => prefetchPlaylistParams.includes(param))) {

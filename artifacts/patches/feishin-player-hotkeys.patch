@@ -1,9 +1,8 @@
-Default player shortcuts: l shows lyrics, r toggles repeat, s toggles shuffle.
+Default player shortcuts: l shows lyrics, q toggles queue, r toggles repeat, s toggles shuffle.
 
-The installed app is nixpkgs feishin. Saved settings keep a custom repeat or
-shuffle shortcut. Empty ones pick up r and s on the next launch.
+The installed app is nixpkgs feishin. Saved settings keep custom queue, repeat, and
+shuffle shortcuts. Empty ones pick up q, r, and s on the next launch.
 
-hunks 5
 diff --git a/src/renderer/store/settings.store.ts b/src/renderer/store/settings.store.ts
 --- a/src/renderer/store/settings.store.ts
 +++ b/src/renderer/store/settings.store.ts
@@ -30,15 +29,16 @@ diff --git a/src/renderer/store/settings.store.ts b/src/renderer/store/settings.
 +            showLyrics: { allowGlobal: false, hotkey: 'l', isGlobal: false },
              stop: { allowGlobal: true, hotkey: '', isGlobal: false },
              toggleFullscreenPlayer: { allowGlobal: false, hotkey: '', isGlobal: false },
-             toggleQueue: { allowGlobal: false, hotkey: '', isGlobal: false },
+-            toggleQueue: { allowGlobal: false, hotkey: '', isGlobal: false },
 -            toggleRepeat: { allowGlobal: true, hotkey: '', isGlobal: false },
 -            toggleShuffle: { allowGlobal: true, hotkey: '', isGlobal: false },
++            toggleQueue: { allowGlobal: false, hotkey: 'q', isGlobal: false },
 +            toggleRepeat: { allowGlobal: true, hotkey: 'r', isGlobal: false },
 +            toggleShuffle: { allowGlobal: true, hotkey: 's', isGlobal: false },
              volumeDown: { allowGlobal: true, hotkey: '', isGlobal: false },
              volumeMute: { allowGlobal: true, hotkey: '', isGlobal: false },
              volumeUp: { allowGlobal: true, hotkey: '', isGlobal: false },
-@@ -2931,10 +2934,31 @@
+@@ -2931,10 +2934,36 @@
                      });
                  }
  
@@ -63,51 +63,55 @@ diff --git a/src/renderer/store/settings.store.ts b/src/renderer/store/settings.
 +                    }
 +                }
 +
++                const queueBinding = state.hotkeys?.bindings?.toggleQueue;
++                if (version < 36 && queueBinding && !queueBinding.hotkey) {
++                    queueBinding.hotkey = 'q';
++                }
++
                  return persistedState;
              },
              name: 'store_settings',
 -            version: 34,
-+            version: 35,
++            version: 36,
          },
      ),
  );
-diff --git a/src/renderer/features/player/components/right-controls.tsx b/src/renderer/features/player/components/right-controls.tsx
---- a/src/renderer/features/player/components/right-controls.tsx
-+++ b/src/renderer/features/player/components/right-controls.tsx
-@@ -389,6 +389,19 @@
-     const activeTab = useFullScreenPlayerStore((state) => state.activeTab);
-     const { setStore } = useFullScreenPlayerStoreActions();
-     const { expanded: isFullScreenPlayerExpanded } = useFullScreenPlayerStore();
-+    const { bindings } = useHotkeySettings();
-+
-+    const showLyrics = () => {
-+        const { activeTab: currentTab, expanded } = useFullScreenPlayerStore.getState();
-+        if (!expanded) {
-+            setStore({ activeTab: 'lyrics' });
-+            setFullScreenPlayerStore({ expanded: true });
-+        } else {
-+            setStore({ activeTab: currentTab === 'lyrics' ? '' : 'lyrics' });
-+        }
-+    };
-+
-+    useHotkeys([[bindings.showLyrics.isGlobal ? '' : bindings.showLyrics.hotkey, showLyrics]]);
+diff --git a/src/renderer/features/player/hooks/use-playback-hotkeys.ts b/src/renderer/features/player/hooks/use-playback-hotkeys.ts
+--- a/src/renderer/features/player/hooks/use-playback-hotkeys.ts
++++ b/src/renderer/features/player/hooks/use-playback-hotkeys.ts
+@@ -2,10 +2,12 @@
  
-     return (
-         <ActionIcon
-@@ -399,12 +412,7 @@
-             }}
-             onClick={(e) => {
-                 e.stopPropagation();
--                if (!isFullScreenPlayerExpanded) {
--                    setStore({ activeTab: 'lyrics' });
--                    setFullScreenPlayerStore({ expanded: true });
--                } else {
--                    setStore({ activeTab: activeTab === 'lyrics' ? '' : 'lyrics' });
--                }
-+                showLyrics();
-             }}
-             role="button"
-             size="sm"
+ import { HotkeyItem, useHotkeys } from '/@/renderer/hooks/use-hotkeys';
+ import { useHotkeySettings, usePlayerStore } from '/@/renderer/store';
++import { useSetFullScreenPlayerStore } from '/@/renderer/store/full-screen-player.store';
+ 
+ export const usePlaybackHotkeys = () => {
+     const { bindings } = useHotkeySettings();
+     const player = usePlayerStore();
++    const setFullScreenPlayer = useSetFullScreenPlayerStore();
+ 
+     const playbackHotkeysItems = useMemo(() => {
+         const hotkeyItems: HotkeyItem[] = [];
+@@ -21,6 +23,10 @@
+             { binding: bindings.playPause, handler: () => player.mediaTogglePlayPause() },
+             { binding: bindings.previous, handler: () => player.mediaPrevious(false) },
+             { binding: bindings.previousAlbum, handler: () => player.mediaPrevious(true) },
++            {
++                binding: bindings.showLyrics,
++                handler: () => setFullScreenPlayer({ activeTab: 'lyrics', expanded: true }),
++            },
+             { binding: bindings.skipBackward, handler: () => player.mediaSkipBackward() },
+             { binding: bindings.skipForward, handler: () => player.mediaSkipForward() },
+             { binding: bindings.stop, handler: () => player.mediaStop() },
+@@ -36,7 +42,7 @@
+         });
+ 
+         return hotkeyItems;
+-    }, [bindings, player]);
++    }, [bindings, player, setFullScreenPlayer]);
+ 
+     useHotkeys(playbackHotkeysItems);
+ };
 diff --git a/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx b/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
 --- a/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
 +++ b/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
@@ -151,3 +155,19 @@ diff --git a/src/main/index.ts b/src/main/index.ts
                  });
              }
          }
+diff --git a/src/renderer/features/player/components/right-controls.tsx b/src/renderer/features/player/components/right-controls.tsx
+--- a/src/renderer/features/player/components/right-controls.tsx
++++ b/src/renderer/features/player/components/right-controls.tsx
+@@ -348,6 +348,12 @@
+     const { bindings } = useHotkeySettings();
+     const [popoverOpened, setPopoverOpened] = useState(false);
+     const handleToggleQueue = () => {
++        const { actions, activeTab, expanded } = useFullScreenPlayerStore.getState();
++        if (expanded) {
++            actions.setStore({ activeTab: activeTab === 'queue' ? '' : 'queue' });
++            return;
++        }
++
+         if (sideQueueType === 'sideQueue') setSideBar({ rightExpanded: !isSidebarRightExpanded });
+         else setPopoverOpened((prev) => !prev);
+     };
