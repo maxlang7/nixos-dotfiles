@@ -49,8 +49,8 @@
           inherit pkgs-unstable pkgs-current inputs user hostName fallback;
         };
         modules = modules
-          ++ nixpkgs.lib.optional (hostName != "simple" && builtins.pathExists privateModule) privateModule
-          ++ [
+          ++ nixpkgs.lib.optional (!fallback && hostName != "simple" && builtins.pathExists privateModule) privateModule
+          ++ nixpkgs.lib.optionals (!fallback) [
           home-manager.nixosModules.home-manager
           ({ config, pkgs, ... }: let
             home = config.home-manager.users.${user};
@@ -92,9 +92,8 @@
         modules = [
           ./hosts/Aragorn/configuration.nix
           ./hosts/Aragorn/fallback.nix
-          ./modules/nixos/blueferry.nix
         ];
-        homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ];
+        homeModules = [];
       };
       Gandalf = mkNixosSystem {
         hostName = "Gandalf";

@@ -1,5 +1,7 @@
-{pkgs, pkgs-unstable, lib, config, user, hostName, ... }:
+{fallback, pkgs, pkgs-unstable, lib, config, user, hostName, ... }:
 let
+  # GC root: ~/.local/state/nix/aragorn-fallback/recovery-7.3. Keep this pinned across upgrades.
+  recovery = "/nix/store/4d1vqndb1992vdqw2m29idc9dlfv3j34-nixos-system-Aragorn-fallback-26.11.20261220.1fbe61b";
   keyringCredential = "/var/lib/keyring-unlock/login-password.cred";
   unlockAtLogin = pkgs.writeShellScript "unlock-login-keyring" ''
     if [ "$PAM_USER" = ${lib.escapeShellArg user} ]; then
@@ -11,23 +13,24 @@ in
   imports =
     [ # Include the results of the hardware scan.
       ./hardware-configuration.nix
-      ../../modules/nixos/desktop-common.nix
-      ../../modules/nixos/aragorn-packages.nix
       ./session.nix
+      ../../modules/nixos/desktop-common.nix
       ../../modules/nixos/battery_management.nix
       ../../modules/nixos/graphics.nix
       ../../modules/nixos/terminal_utils.nix
-      ../../modules/nixos/codemeter.nix
-      ../../modules/nixos/maxlang.nix
       # ../../modules/nixos/sddm.nix
       ../../modules/nixos/regreet.nix
       #../../modules/nixos/firefox.nix
       ../../modules/nixos/brave.nix
       ../../modules/nixos/hyprland.nix
       ../../modules/nixos/networking.nix
-      ../../modules/nixos/roku-cast.nix
       ../../modules/nixos/bluetooth.nix
       # ../../modules/nixos/minecraft_server.nix
+    ] ++ lib.optionals (!fallback) [
+      ../../modules/nixos/aragorn-packages.nix
+      ../../modules/nixos/maxlang.nix
+      ../../modules/nixos/codemeter.nix
+      ../../modules/nixos/roku-cast.nix
     ];
 
   networking.hostName = hostName;
@@ -36,7 +39,7 @@ in
   zramSwap.enable = true;
   nix.settings.max-jobs = 1;
 
-  systemd.services.chord = {
+  systemd.services.chord = lib.mkIf (!fallback) {
     description = "Chord messaging backend";
     wantedBy = [ "multi-user.target" ];
     wants = [ "network-online.target" ];
@@ -144,17 +147,20 @@ in
     # Bootloader.
   boot.loader.systemd-boot.enable = true;  boot.loader.efi.canTouchEfiVariables = true;
 
-  # Pinned, independently built recovery system. Keep the normal default boot.
-  boot.loader.systemd-boot.extraInstallCommands = ''
-    ${pkgs.coreutils}/bin/install -Dm644 /nix/store/0cfpx4lg0gjljxddwmzszpdpmh5kv8kq-nixos-system-Aragorn-fallback-26.05.20261213.5a607ee/kernel /boot/EFI/aragorn-fallback/linux.efi
-    ${pkgs.coreutils}/bin/install -Dm644 /nix/store/0cfpx4lg0gjljxddwmzszpdpmh5kv8kq-nixos-system-Aragorn-fallback-26.05.20261213.5a607ee/initrd /boot/EFI/aragorn-fallback/initrd
+  boot.loader.timeout = lib.mkForce 4;
+
+  boot.loader.systemd-boot.extraInstallCommands = lib.mkIf (!fallback) ''
+    ${pkgs.coreutils}/bin/install -Dm644 ${recovery}/kernel /boot/EFI/aragorn-fallback/linux.efi
+    ${pkgs.coreutils}/bin/install -Dm644 ${recovery}/initrd /boot/EFI/aragorn-fallback/initrd
   '';
-  boot.loader.systemd-boot.extraEntries."aragorn-fallback.conf" = ''
-    title Aragorn fallback (Linux 7.3.8)
-    linux /EFI/aragorn-fallback/linux.efi
-    initrd /EFI/aragorn-fallback/initrd
-    options init=/nix/store/0cfpx4lg0gjljxddwmzszpdpmh5kv8kq-nixos-system-Aragorn-fallback-26.05.20261213.5a607ee/init root=fstab loglevel=4 lsm=landlock,yama,bpf
-  '';
+  boot.loader.systemd-boot.extraEntries = lib.mkIf (!fallback) {
+    "aragorn-fallback.conf" = ''
+      title Aragorn fallback (Linux 7.3)
+      linux /EFI/aragorn-fallback/linux.efi
+      initrd /EFI/aragorn-fallback/initrd
+      options init=${recovery}/init root=fstab loglevel=4 lsm=landlock,yama,bpf
+    '';
+  };
 
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
