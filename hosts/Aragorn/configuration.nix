@@ -35,6 +35,41 @@ in
 
   networking.hostName = hostName;
 
+  # Cisco AnyConnect via OpenConnect. The proprietary Secure Client is not packaged.
+  # CMU's gateway is vpn.cmu.edu. Login is the NetworkManager auth dialog (Andrew ID, Duo).
+  # The stock auth dialog misses the HttpOnly SAML cookie on WebKitGTK 2.46+.
+  networking.networkmanager.plugins = [
+    (pkgs.networkmanager-openconnect.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        ../../artifacts/patches/nm-openconnect-saml-cookies.patch
+      ];
+    }))
+  ];
+  networking.networkmanager.ensureProfiles.profiles."cmu-vpn" = {
+    connection = {
+      id = "CMU VPN";
+      type = "vpn";
+      autoconnect = false;
+    };
+    vpn = {
+      service-type = "org.freedesktop.NetworkManager.openconnect";
+      gateway = "vpn.cmu.edu";
+      protocol = "anyconnect";
+      useragent = "AnyConnect Linux_64 4.10.07061";
+    };
+    vpn-secrets = {
+      "form:main:group_list" = "Student VPN";
+    };
+    ipv4.method = "auto";
+    ipv6.method = "auto";
+  };
+  # dbus-broker rejects the plugin policy unless this user exists.
+  users.users.nm-openconnect = {
+    isSystemUser = true;
+    group = "networkmanager";
+    description = "NetworkManager OpenConnect VPN";
+  };
+
   # Compressed swap provides headroom for memory-intensive local builds.
   zramSwap.enable = true;
   nix.settings.max-jobs = 1;
@@ -70,6 +105,8 @@ in
   };
 
   users.users.${user}.packages = [
+    pkgs.networkmanagerapplet
+    pkgs.openconnect
     (pkgs.writeShellApplication {
       name = "enroll-keyring-unlock";
       runtimeInputs = [ pkgs.coreutils pkgs.systemd ];

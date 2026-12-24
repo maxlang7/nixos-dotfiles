@@ -1,0 +1,51 @@
+WebKitGTK 2.46+ hides Cisco's HttpOnly SAML cookie from get_cookies().
+
+--- a/auth-dialog/main.c
++++ b/auth-dialog/main.c
+@@ -656,22 +656,21 @@
+ static void load_changed_cb (WebKitWebView *web_view, WebKitLoadEvent load_event, struct WebviewContext *ctx)
+ {
+ 	WebKitCookieManager *cm;
+-	const char *uri;
+ 
+ 	if (load_event != WEBKIT_LOAD_FINISHED) {
+ 		return;
+ 	}
+ 
+-	cm = webkit_web_context_get_cookie_manager(webkit_web_context_get_default());
+-	uri = webkit_web_view_get_uri(web_view);
+-
+-	webkit_cookie_manager_get_cookies(cm, uri, NULL, cookie_cb, ctx);
++	/* get_cookies(uri) on the default web-context jar drops Cisco's HttpOnly
++	 * acSamlv2Token under WebKitGTK 2.46+. Read every cookie from the view. */
++	cm = webkit_website_data_manager_get_cookie_manager(
++		webkit_web_view_get_website_data_manager(web_view));
++	webkit_cookie_manager_get_all_cookies(cm, NULL, cookie_cb, ctx);
+ }
+ 
+ static void cookie_cb (GObject *source_obj, GAsyncResult *res, gpointer data)
+ {
+ 	struct WebviewContext *ctx = (struct WebviewContext *)data;
+-	WebKitCookieManager *cm = webkit_web_context_get_cookie_manager(webkit_web_context_get_default());
+ 	WebKitWebResource *resource = NULL;
+ 	WebKitURIResponse *response = NULL;
+ 	SoupMessageHeaders *headers =  NULL;
+@@ -681,7 +680,7 @@
+ 	int result, i, num_cookies = 0, num_headers = 0;
+ 	const char *name, *value, *uri = webkit_web_view_get_uri(ctx->webview);
+ 
+-	cookies = webkit_cookie_manager_get_cookies_finish(cm, res, NULL);
++	cookies = webkit_cookie_manager_get_all_cookies_finish(WEBKIT_COOKIE_MANAGER(source_obj), res, NULL);
+ 
+ 	for (l = cookies; l != NULL; l = l->next) {
+ 		num_cookies++;
+@@ -751,6 +750,9 @@
+ 	webView = WEBKIT_WEB_VIEW(webkit_web_view_new());
+ 
+ 	dm = webkit_web_view_get_website_data_manager(webView);
++	/* Duo and the CMU login host are third parties. ITP drops the SAML cookie. */
++	if (dm)
++		webkit_website_data_manager_set_itp_enabled(dm, FALSE);
+ 	if (dm)
+ 		cm = webkit_website_data_manager_get_cookie_manager(dm);
+ 	if (cm)
