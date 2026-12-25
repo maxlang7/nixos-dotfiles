@@ -11,6 +11,8 @@ pkgs.mkShell {
     pkgs.systemd
     pkgs.hyprland
     pkgs.hyprlock
+    pkgs.libnotify
+    pkgs.procps
   ];
 
   shellHook = ''

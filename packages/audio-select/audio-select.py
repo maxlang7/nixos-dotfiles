@@ -3,10 +3,13 @@
 import argparse
 import curses
 import os
+import queue
 import re
 import subprocess
+import sys
 import tempfile
 import textwrap
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +23,10 @@ TEST_TRACK = Path(
 TEST_TRACK_START = 35
 TEST_SECONDS = 5
 TEST_FRAMES = 48_000 * TEST_SECONDS
+
+# These match the "signal" values in artifacts/waybar/config.jsonc.
+NETWORK_SIGNAL = 15
+BLUETOOTH_SIGNAL = 16
 
 
 @dataclass(frozen=True)
@@ -129,12 +136,13 @@ POWER_ACTIONS = (
 )
 
 
-def run(command, *, check=True, input_text=None):
+def run(command, *, check=True, input_text=None, timeout=None):
     return subprocess.run(
         command,
         check=check,
         text=True,
         input=input_text,
+        timeout=timeout,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -184,7 +192,18 @@ def parse_wifi_rows(output, profiles):
         previous = strongest.get(ssid)
         if previous is None or network.active or strength > previous.signal:
             strongest[ssid] = network
-    return sorted(strongest.values(), key=lambda item: (not item.active, -item.signal, item.ssid.lower()))
+    return sorted(strongest.values(), key=wifi_order)
+
+
+def wifi_order(network):
+    return (not network.active, not network.profile_uuid, -network.signal, network.ssid.lower())
+
+
+def merge_networks(shown, found):
+    """Update signals in place and append new networks, so no key changes meaning."""
+    latest = {network.ssid: network for network in found}
+    kept = [latest.pop(network.ssid, network) for network in shown]
+    return kept + sorted(latest.values(), key=wifi_order)
 
 
 def get_connection_rows():
@@ -224,16 +243,21 @@ def wifi_radio_enabled():
 
 
 def get_saved_wifi_profiles(connection_rows):
+    active = {uuid: state == "yes" for _, uuid, kind, _, state in connection_rows if kind == "802-11-wireless"}
+    if not active:
+        return {}
+    # One nmcli call for every profile. A call per profile made the menu slow to open.
+    command = ["nmcli", "-e", "no", "-g", "connection.uuid,802-11-wireless.ssid", "connection", "show"]
+    for uuid in active:
+        command += ["uuid", uuid]
+    return parse_wifi_profiles(run(command, check=False).stdout, active)
+
+
+def parse_wifi_profiles(output, active):
     profiles = {}
-    for _, uuid, kind, _, active in connection_rows:
-        if kind != "802-11-wireless":
-            continue
-        result = run(
-            ["nmcli", "-g", "802-11-wireless.ssid", "connection", "show", "uuid", uuid],
-            check=False,
-        )
-        ssid = result.stdout.strip()
-        if ssid and (ssid not in profiles or active == "yes"):
+    lines = output.splitlines()
+    for uuid, ssid in zip(lines[::3], lines[1::3]):
+        if ssid and (ssid not in profiles or active.get(uuid)):
             profiles[ssid] = uuid
     return profiles
 
@@ -379,6 +403,7 @@ def clipped(text, width):
 
 def init_theme():
     curses.curs_set(0)
+    curses.set_escdelay(25)
     curses.use_default_colors()
     if curses.COLORS >= 256:
         # Match btop's gruvbox_dark theme: muted body text, cream titles,
@@ -398,45 +423,74 @@ def init_theme():
         curses.init_pair(7, curses.COLOR_MAGENTA, curses.COLOR_BLACK)
 
 
-class AudioSelect:
+# Left-hand lists are numbered and right-hand lists are lettered, so a key never
+# changes meaning because the other list grew.
+DIGITS = "1234567890"
+LETTERS = "abcde"
+KEY_ENTER = (curses.KEY_ENTER, 10, 13, ord(" "))
+
+
+class Pane:
+    def __init__(self, title, keys, empty="Nothing found"):
+        self.title = title
+        self.keys = keys
+        self.empty = empty
+        self.items = []
+        self.index = 0
+
+    @property
+    def selected(self):
+        return self.items[self.index] if self.items else None
+
+    def set_items(self, items):
+        previous = self.selected.id if self.items else None
+        self.items = list(items)
+        ids = [item.id for item in self.items]
+        if previous in ids:
+            self.index = ids.index(previous)
+        else:
+            self.index = next((i for i, item in enumerate(self.items) if item.default), 0)
+
+    def key_for(self, index):
+        return self.keys[index] if index < len(self.keys) else " "
+
+    def index_for(self, character):
+        index = self.keys.find(character)
+        return index if 0 <= index < len(self.items) else None
+
+
+class Menu:
+    title = ""
+    help_text = ""
+    status = ""
+
     def __init__(self, screen):
         self.screen = screen
-        self.outputs = []
-        self.inputs = []
-        self.output_index = 0
-        self.input_index = 0
+        self.panes = []
         self.focus = 0
-        self.status = "Enter selects a device."
         self.running = True
-        self.refresh_nodes()
+        self.hits = []
+        self.results = queue.Queue()
+        self.scanning = False
+        self.setup()
 
-    def refresh_nodes(self):
-        previous_output = self.selected_output.id if self.outputs else None
-        previous_input = self.selected_input.id if self.inputs else None
-        self.outputs, self.inputs = get_nodes()
-        self.output_index = self.find_index(self.outputs, previous_output)
-        self.input_index = self.find_index(self.inputs, previous_input)
+    def setup(self):
+        raise NotImplementedError
 
-    @staticmethod
-    def find_index(nodes, previous_id):
-        if not nodes:
-            return 0
-        if previous_id is not None:
-            for index, node in enumerate(nodes):
-                if node.id == previous_id:
-                    return index
-        for index, node in enumerate(nodes):
-            if node.default:
-                return index
-        return 0
+    def pick(self, pane):
+        raise NotImplementedError
 
-    @property
-    def selected_output(self):
-        return self.outputs[self.output_index] if self.outputs else None
+    def buttons(self):
+        """Return (key, label, action) for each button."""
+        return ()
 
-    @property
-    def selected_input(self):
-        return self.inputs[self.input_index] if self.inputs else None
+    def moved(self):
+        """Called when the highlighted item changes."""
+
+    def escape(self):
+        self.running = False
+
+    # Drawing
 
     def add(self, y, x, text, style=0):
         height, width = self.screen.getmaxyx()
@@ -447,7 +501,7 @@ class AudioSelect:
         except curses.error:
             pass
 
-    def draw_box(self, y, x, height, width, title, nodes, selected, focused):
+    def draw_pane(self, y, x, height, width, pane, focused):
         if height < 3 or width < 5:
             return
         border_style = curses.color_pair(3 if focused else 1)
@@ -456,72 +510,190 @@ class AudioSelect:
             self.add(row, x, "│", border_style)
             self.add(row, x + width - 1, "│", border_style)
         self.add(y + height - 1, x, "╰" + "─" * (width - 2) + "╯", border_style)
-        self.add(y, x + 2, f" {title} ", curses.color_pair(3) | curses.A_BOLD)
+        self.add(y, x + 2, f" {pane.title} ", curses.color_pair(3) | curses.A_BOLD)
 
         visible = max(0, height - 2)
-        start = max(0, selected - visible + 1)
-        for row, node in enumerate(nodes[start : start + visible], start=y + 1):
+        start = max(0, pane.index - visible + 1)
+        for row, item in enumerate(pane.items[start : start + visible], start=y + 1):
             index = start + row - y - 1
-            marker = "●" if node.default else "○"
-            label = f" {marker} {node.name}"
-            item_style = curses.color_pair(4 if node.default else 1)
-            if focused and index == selected:
-                item_style = curses.color_pair(2) | curses.A_BOLD
-            self.add(row, x + 1, clipped(label, width - 2).ljust(width - 2), item_style)
+            marker = "●" if item.default else "○"
+            label = f" {pane.key_for(index)}  {marker} {item.name}"
+            chosen = focused and index == pane.index
+            style = curses.color_pair(4 if item.default else 1)
+            if chosen:
+                style = curses.color_pair(2) | curses.A_BOLD
+            self.add(row, x + 1, clipped(label, width - 2).ljust(width - 2), style)
+            if not chosen:
+                self.add(row, x + 2, pane.key_for(index), curses.color_pair(5) | curses.A_BOLD)
+            self.hits.append((row, x + 1, x + width - 1, lambda p=pane, i=index: self.choose(p, i)))
 
-        if not nodes:
-            self.add(y + 1, x + 2, "No devices found", curses.color_pair(1))
-
-    def draw_button(self, y, x, label, focused):
-        style = curses.color_pair(2 if focused else 1) | (curses.A_BOLD if focused else 0)
-        text = f"‹ {label} ›" if focused else f"  {label}  "
-        self.add(y, x, text, style)
-        return len(text)
+        if not pane.items:
+            self.add(y + 1, x + 2, pane.empty, curses.color_pair(1))
 
     def draw(self):
         self.screen.erase()
+        self.hits = []
         height, width = self.screen.getmaxyx()
         self.screen.bkgd(" ", curses.color_pair(1))
-
         if height < 13 or width < 62:
-            self.add(1, 2, "Audio selector needs a 62 x 13 terminal.", curses.A_BOLD)
+            self.add(1, 2, "This menu needs a 62 x 13 terminal.", curses.A_BOLD)
             self.add(3, 2, "Resize this window, or press q to quit.")
             self.screen.refresh()
             return
 
-        title = " Audio devices "
+        title = f" {self.title} "
         self.add(1, max(0, (width - len(title)) // 2), title, curses.A_BOLD | curses.color_pair(7))
 
-        pane_y = 3
-        pane_height = height - 9
         gap = 2
-        pane_width = (width - gap - 4) // 2
-        self.draw_box(pane_y, 2, pane_height, pane_width, "Outputs", self.outputs, self.output_index, self.focus == 0)
-        self.draw_box(pane_y, 2 + pane_width + gap, pane_height, pane_width, "Inputs", self.inputs, self.input_index, self.focus == 1)
+        pane_width = (width - 4 - gap * (len(self.panes) - 1)) // len(self.panes)
+        for number, pane in enumerate(self.panes):
+            self.draw_pane(3, 2 + number * (pane_width + gap), height - 9, pane_width, pane, self.focus == number)
 
-        buttons = (("Test output", 2), ("Test microphone", 3), ("Quit", 4))
-        rendered_width = sum(len(label) + 4 for label, _ in buttons) + 4
-        x = max(2, (width - rendered_width) // 2)
-        button_y = height - 5
-        for label, focus in buttons:
-            x += self.draw_button(button_y, x, label, self.focus == focus) + 2
+        buttons = self.buttons()
+        x = max(2, (width - sum(len(label) + 8 for _, label, _ in buttons) + 2) // 2)
+        for number, (key, label, action) in enumerate(buttons, start=len(self.panes)):
+            focused = self.focus == number
+            style = curses.color_pair(2 if focused else 1) | (curses.A_BOLD if focused else 0)
+            text = f" {key}  {label} "
+            self.add(height - 5, x, text, style)
+            if not focused:
+                self.add(height - 5, x + 1, key, curses.color_pair(5) | curses.A_BOLD)
+            self.hits.append((height - 5, x, x + len(text), action))
+            x += len(text) + 3
 
         self.add(height - 3, 2, clipped(self.status, width - 4), curses.color_pair(1))
-        help_text = "←/→ section   ↑/↓ device   Enter select/run   r refresh   q quit"
-        self.add(height - 1, max(0, (width - len(help_text)) // 2), help_text, curses.color_pair(5))
+        self.add(height - 1, max(0, (width - len(self.help_text)) // 2), self.help_text, curses.color_pair(5))
         self.screen.refresh()
 
-    def select_device(self):
-        node = self.selected_output if self.focus == 0 else self.selected_input
+    # Input
+
+    def choose(self, pane, index):
+        self.focus = self.panes.index(pane)
+        if index != pane.index:
+            pane.index = index
+            self.moved()
+        self.pick(pane)
+
+    def click(self):
+        try:
+            _, x, y, _, _ = curses.getmouse()
+        except curses.error:
+            return
+        for row, left, right, action in self.hits:
+            if y == row and left <= x < right:
+                action()
+                return
+
+    def handle(self, key):
+        buttons = self.buttons()
+        stops = len(self.panes) + len(buttons)
+        if key == 27:
+            self.escape()
+        elif key == ord("q"):
+            self.running = False
+        elif key == curses.KEY_MOUSE:
+            self.click()
+        elif key in (curses.KEY_LEFT, curses.KEY_BTAB):
+            self.focus = (self.focus - 1) % stops
+        elif key in (curses.KEY_RIGHT, 9):
+            self.focus = (self.focus + 1) % stops
+        elif key in (curses.KEY_UP, curses.KEY_DOWN):
+            if self.focus < len(self.panes) and self.panes[self.focus].items:
+                pane = self.panes[self.focus]
+                pane.index = (pane.index + (1 if key == curses.KEY_DOWN else -1)) % len(pane.items)
+                self.moved()
+        elif key in KEY_ENTER:
+            if self.focus < len(self.panes):
+                self.pick(self.panes[self.focus])
+            else:
+                buttons[self.focus - len(self.panes)][2]()
+        elif 0 < key < 128:
+            for pane in self.panes:
+                index = pane.index_for(chr(key))
+                if index is not None:
+                    self.choose(pane, index)
+                    return
+            for shortcut, _, action in buttons:
+                if chr(key) == shortcut:
+                    action()
+                    return
+
+    def loop(self):
+        init_theme()
+        self.screen.keypad(True)
+        self.screen.timeout(150)
+        curses.mousemask(curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED)
+        curses.mouseinterval(0)
+        while self.running:
+            try:
+                while True:
+                    self.results.get_nowait()()
+            except queue.Empty:
+                pass
+            self.draw()
+            key = self.screen.getch()
+            if key != -1:
+                self.handle(key)
+
+    # Work
+
+    def in_background(self, work, done):
+        """Run work off the UI thread, then call done(result) on it."""
+        def target():
+            result = work()
+            self.results.put(lambda: done(result))
+        threading.Thread(target=target, daemon=True).start()
+
+    def hand_off(self, kind, target, label, secret=None):
+        """Finish the change in a detached process and close the menu now."""
+        process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "apply", kind, target, label],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            text=True,
+        )
+        process.stdin.write(secret or "")
+        process.stdin.close()
+        self.running = False
+
+
+class AudioSelect(Menu):
+    title = "Audio devices"
+    help_text = "1-9 output   a-e input   ↑/↓ highlight   Enter switch   Esc close"
+    status = "Press a number or letter to switch. Tests use the highlighted devices."
+
+    def setup(self):
+        self.outputs = Pane("Outputs", DIGITS, "No devices found")
+        self.inputs = Pane("Inputs", LETTERS, "No devices found")
+        self.panes = [self.outputs, self.inputs]
+        self.refresh_nodes()
+
+    def refresh_nodes(self):
+        outputs, inputs = get_nodes()
+        self.outputs.set_items(outputs)
+        self.inputs.set_items(inputs)
+
+    def buttons(self):
+        return (
+            ("t", "Test output", self.test_output),
+            ("m", "Test microphone", self.test_microphone),
+            ("r", "Refresh", self.refresh_nodes),
+        )
+
+    def pick(self, pane):
+        node = pane.selected
         if node is None:
             self.status = "No device is available in this section."
             return
         try:
             run(["wpctl", "set-default", str(node.id)])
-            self.status = f"Selected {node.name}."
-            self.refresh_nodes()
         except subprocess.CalledProcessError as error:
             self.status = f"Could not select device: {error.stderr.strip()}"
+            return
+        notify("Audio output" if pane is self.outputs else "Audio input", node.name)
+        self.running = False
 
     def with_unmuted(self, nodes, action):
         muted = {node.id: is_muted(node.id) for node in nodes if node is not None}
@@ -536,7 +708,7 @@ class AudioSelect:
                     set_muted(node_id, True)
 
     def test_output(self):
-        output = self.selected_output
+        output = self.outputs.selected
         if output is None:
             self.status = "Choose an output first."
             return
@@ -566,8 +738,8 @@ class AudioSelect:
             self.status = f"Output test failed: {error.stderr.strip()}"
 
     def test_microphone(self):
-        source = self.selected_input
-        output = self.selected_output
+        source = self.inputs.selected
+        output = self.outputs.selected
         if source is None or output is None:
             self.status = "Choose both an input and an output first."
             return
@@ -592,10 +764,7 @@ class AudioSelect:
                     if not recording.is_file() or recording.stat().st_size <= 44:
                         raise RuntimeError(result.stderr.strip() or "no audio was recorded")
 
-                self.with_unmuted(
-                    [source],
-                    record,
-                )
+                self.with_unmuted([source], record)
                 self.status = f"Playing the recording on {output.name}…"
                 self.draw()
                 self.with_unmuted(
@@ -607,111 +776,78 @@ class AudioSelect:
             detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
             self.status = f"Microphone test failed: {detail}"
 
-    def activate(self):
-        if self.focus in (0, 1):
-            self.select_device()
-        elif self.focus == 2:
-            self.test_output()
-        elif self.focus == 3:
-            self.test_microphone()
-        else:
-            self.running = False
 
-    def move_vertical(self, delta):
-        if self.focus == 0 and self.outputs:
-            self.output_index = (self.output_index + delta) % len(self.outputs)
-        elif self.focus == 1 and self.inputs:
-            self.input_index = (self.input_index + delta) % len(self.inputs)
+class NetworkSelect(Menu):
+    title = "Network connections"
+    help_text = "1-9 Wi-Fi   a-e VPN   ↑/↓ highlight   Enter connect   Esc close"
+    status = "Press a number to connect, or a letter to toggle a VPN."
 
-    def loop(self):
-        init_theme()
-        self.screen.keypad(True)
-
-        while self.running:
-            self.draw()
-            key = self.screen.getch()
-            if key in (ord("q"), 27):
-                self.running = False
-            elif key == ord("r"):
-                self.refresh_nodes()
-                self.status = "Device list refreshed."
-            elif key in (curses.KEY_LEFT, curses.KEY_BTAB):
-                self.focus = (self.focus - 1) % 5
-            elif key in (curses.KEY_RIGHT, 9):
-                self.focus = (self.focus + 1) % 5
-            elif key == curses.KEY_UP:
-                self.move_vertical(-1)
-            elif key == curses.KEY_DOWN:
-                self.move_vertical(1)
-            elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
-                self.activate()
-
-
-class NetworkSelect(AudioSelect):
-    def __init__(self, screen):
-        self.screen = screen
-        self.wifi = []
-        self.vpns = []
-        self.wifi_enabled = False
-        self.wifi_index = 0
-        self.vpn_index = 0
-        self.focus = 0
-        self.status = "Enter connects or toggles the selected item."
-        self.running = True
+    def setup(self):
+        self.wifi = Pane("Wi-Fi", DIGITS, "No networks found")
+        self.vpns = Pane("VPNs", LETTERS, "No VPN profiles")
+        self.panes = [self.wifi, self.vpns]
         self.refresh_networks()
+        # Show NetworkManager's cached list at once and refresh it behind the menu.
+        self.scan(quiet=True)
 
-    @property
-    def selected_wifi(self):
-        return self.wifi[self.wifi_index] if self.wifi else None
+    def refresh_networks(self):
+        self.enabled = wifi_radio_enabled()
+        wifi, vpns = get_networks()
+        self.wifi.set_items(wifi)
+        self.vpns.set_items(vpns)
 
-    @property
-    def selected_vpn(self):
-        return self.vpns[self.vpn_index] if self.vpns else None
+    def buttons(self):
+        return (
+            ("r", "Rescan", self.scan),
+            ("o", "Wi-Fi off" if self.enabled else "Wi-Fi on", self.toggle_radio),
+        )
 
-    def refresh_networks(self, *, rescan=False):
-        previous_wifi = self.selected_wifi.id if self.wifi else None
-        previous_vpn = self.selected_vpn.id if self.vpns else None
-        self.wifi_enabled = wifi_radio_enabled()
-        self.wifi, self.vpns = get_networks(rescan=rescan)
-        self.wifi_index = self.find_index(self.wifi, previous_wifi)
-        self.vpn_index = self.find_index(self.vpns, previous_vpn)
-
-    def draw(self):
-        self.screen.erase()
-        height, width = self.screen.getmaxyx()
-        self.screen.bkgd(" ", curses.color_pair(1))
-
-        if height < 13 or width < 72:
-            self.add(1, 2, "Network selector needs a 72 x 13 terminal.", curses.A_BOLD)
-            self.add(3, 2, "Resize this window, or press q to quit.")
-            self.screen.refresh()
+    def scan(self, quiet=False):
+        if self.scanning or not self.enabled:
             return
+        self.scanning = True
+        self.wifi.title = "Wi-Fi · scanning"
 
-        title = " Network connections "
-        self.add(1, max(0, (width - len(title)) // 2), title, curses.A_BOLD | curses.color_pair(7))
+        def work():
+            try:
+                return get_networks(rescan=True)[0]
+            except subprocess.CalledProcessError as error:
+                return error
 
-        pane_y = 3
-        pane_height = height - 9
-        gap = 2
-        pane_width = (width - gap - 4) // 2
-        self.draw_box(pane_y, 2, pane_height, pane_width, "Wi-Fi", self.wifi, self.wifi_index, self.focus == 0)
-        self.draw_box(pane_y, 2 + pane_width + gap, pane_height, pane_width, "VPNs", self.vpns, self.vpn_index, self.focus == 1)
+        def done(result):
+            self.scanning = False
+            self.wifi.title = "Wi-Fi"
+            if isinstance(result, subprocess.CalledProcessError):
+                if not quiet:
+                    self.status = f"Scan failed: {result.stderr.strip()}"
+                return
+            self.wifi.set_items(merge_networks(self.wifi.items, result))
+            if not quiet:
+                self.status = "Wi-Fi scan finished."
 
-        buttons = (("Turn off" if self.wifi_enabled else "Turn on", 2), ("Rescan", 3), ("Quit", 4))
-        rendered_width = sum(len(label) + 4 for label, _ in buttons) + 2
-        x = max(2, (width - rendered_width) // 2)
-        button_y = height - 5
-        for label, focus in buttons:
-            x += self.draw_button(button_y, x, label, self.focus == focus) + 2
+        self.in_background(work, done)
 
-        self.add(height - 3, 2, clipped(self.status, width - 4), curses.color_pair(1))
-        help_text = "←/→ section   ↑/↓ item   Enter connect/toggle   r rescan   q quit"
-        self.add(height - 1, max(0, (width - len(help_text)) // 2), help_text, curses.color_pair(5))
-        self.screen.refresh()
+    def toggle_radio(self):
+        target = "off" if self.enabled else "on"
+        result = run(["nmcli", "radio", "wifi", target], check=False)
+        if result.returncode != 0:
+            self.status = result.stderr.strip() or f"Could not turn Wi-Fi {target}."
+            return
+        self.refresh_networks()
+        self.status = f"Wi-Fi turned {target}."
+        self.scan(quiet=True)
+        refresh_bar(NETWORK_SIGNAL)
+
+    def pick(self, pane):
+        if pane is self.wifi:
+            self.connect_wifi()
+        else:
+            self.toggle_vpn()
 
     def prompt_password(self, ssid):
         password = []
         curses.curs_set(1)
+        self.screen.timeout(-1)
         try:
             while True:
                 height, width = self.screen.getmaxyx()
@@ -731,338 +867,244 @@ class NetworkSelect(AudioSelect):
                 elif isinstance(key, str) and key.isprintable():
                     password.append(key)
         finally:
+            self.screen.timeout(150)
             curses.curs_set(0)
 
     def connect_wifi(self):
-        network = self.selected_wifi
+        network = self.wifi.selected
         if network is None:
             self.status = "No Wi-Fi network is available."
-            return
-        if network.active:
-            self.status = f"Already connected to {network.ssid}."
-            return
-
-        self.status = f"Connecting to {network.ssid}…"
-        self.draw()
-        try:
-            if network.profile_uuid:
-                run(["nmcli", "--wait", "30", "connection", "up", "uuid", network.profile_uuid])
-            elif not network.security or network.security == "--" or "OWE" in network.security:
-                run(["nmcli", "--wait", "30", "device", "wifi", "connect", network.ssid])
-            elif "802.1X" in network.security:
-                self.status = "This enterprise network needs a saved NetworkManager profile."
-                return
+        elif network.active:
+            self.running = False
+        elif network.profile_uuid:
+            self.hand_off("wifi", network.profile_uuid, network.ssid)
+        elif not network.security or network.security == "--" or "OWE" in network.security:
+            self.hand_off("wifi-new", network.ssid, network.ssid)
+        elif "802.1X" in network.security:
+            self.status = "This enterprise network needs a saved NetworkManager profile."
+        else:
+            self.draw()
+            password = self.prompt_password(network.ssid)
+            if password:
+                self.hand_off("wifi-new", network.ssid, network.ssid, password + "\n")
             else:
-                password = self.prompt_password(network.ssid)
-                if password is None:
-                    self.status = "Connection cancelled."
-                    return
-                result = run(
-                    ["nmcli", "--ask", "--wait", "30", "device", "wifi", "connect", network.ssid],
-                    check=False,
-                    input_text=password + "\n",
-                )
-                if result.returncode != 0:
-                    raise RuntimeError(result.stderr.strip() or result.stdout.strip())
-            self.refresh_networks()
-            self.status = f"Connected to {network.ssid}."
-        except (subprocess.CalledProcessError, RuntimeError) as error:
-            detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
-            self.status = f"Could not connect: {detail}"
+                self.status = "Connection cancelled."
 
     def toggle_vpn(self):
-        vpn = self.selected_vpn
+        vpn = self.vpns.selected
         if vpn is None:
             self.status = "No VPN profiles are configured."
-            return
-        if vpn.nm_unmanaged:
+        elif vpn.nm_unmanaged:
             state = "up" if vpn.active else "down"
             self.status = (
-                f"{vpn.profile_name} is {state} and managed outside NetworkManager; "
-                "this menu is status-only for it."
+                f"{vpn.profile_name} is {state}. NixOS manages it, so middle-click "
+                "the network icon to toggle it."
             )
-            return
-
-        action = "Disconnecting" if vpn.active else "Connecting"
-        self.status = f"{action} {vpn.profile_name}…"
-        self.draw()
-        try:
-            if vpn.active:
-                run(["nmcli", "--wait", "20", "connection", "down", "uuid", vpn.uuid])
-                result = "Disconnected"
-            else:
-                run(["nmcli", "--wait", "30", "connection", "up", "uuid", vpn.uuid])
-                result = "Connected"
-            self.refresh_networks()
-            self.status = f"{result} {vpn.profile_name}."
-        except subprocess.CalledProcessError as error:
-            self.status = f"VPN change failed: {error.stderr.strip()}"
-
-    def activate(self):
-        if self.focus == 0:
-            self.connect_wifi()
-        elif self.focus == 1:
-            self.toggle_vpn()
-        elif self.focus == 2:
-            target = "off" if self.wifi_enabled else "on"
-            result = run(["nmcli", "radio", "wifi", target], check=False)
-            if result.returncode == 0:
-                self.refresh_networks()
-                self.status = f"Wi-Fi turned {target}."
-            else:
-                self.status = result.stderr.strip() or f"Could not turn Wi-Fi {target}."
-        elif self.focus == 3:
-            self.status = "Scanning for Wi-Fi networks…"
-            self.draw()
-            try:
-                self.refresh_networks(rescan=True)
-                self.status = "Wi-Fi scan finished."
-            except subprocess.CalledProcessError as error:
-                self.status = f"Scan failed: {error.stderr.strip()}"
         else:
-            self.running = False
-
-    def move_vertical(self, delta):
-        if self.focus == 0 and self.wifi:
-            self.wifi_index = (self.wifi_index + delta) % len(self.wifi)
-        elif self.focus == 1 and self.vpns:
-            self.vpn_index = (self.vpn_index + delta) % len(self.vpns)
-
-    def loop(self):
-        init_theme()
-        self.screen.keypad(True)
-
-        while self.running:
-            self.draw()
-            key = self.screen.getch()
-            if key in (ord("q"), 27):
-                self.running = False
-            elif key == ord("r"):
-                self.focus = 2
-                self.activate()
-            elif key in (curses.KEY_LEFT, curses.KEY_BTAB):
-                self.focus = (self.focus - 1) % 5
-            elif key in (curses.KEY_RIGHT, 9):
-                self.focus = (self.focus + 1) % 5
-            elif key == curses.KEY_UP:
-                self.move_vertical(-1)
-            elif key == curses.KEY_DOWN:
-                self.move_vertical(1)
-            elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
-                self.activate()
+            self.hand_off("vpn-down" if vpn.active else "vpn-up", vpn.uuid, vpn.profile_name)
 
 
-class BluetoothSelect(AudioSelect):
-    def __init__(self, screen):
-        self.screen = screen
-        self.devices = []
-        self.device_index = 0
-        self.focus = 0
-        self.powered = False
+class BluetoothSelect(Menu):
+    title = "Bluetooth devices"
+    help_text = "1-9 connect/disconnect   ↑/↓ highlight   Enter connect   Esc close"
+    status = "Press a number to connect or disconnect. New devices are paired first."
+
+    def setup(self):
+        self.devices = Pane("Devices", DIGITS, "No devices found")
+        self.panes = [self.devices]
         self.pending_forget = None
-        self.status = "Enter connects or disconnects."
-        self.running = True
         self.refresh_devices()
 
-    @property
-    def selected_device(self):
-        return self.devices[self.device_index] if self.devices else None
-
     def refresh_devices(self):
-        previous = self.selected_device.id if self.devices else None
         self.powered = bluetooth_powered()
-        self.devices = get_bluetooth_devices() if self.powered else []
-        self.device_index = self.find_index(self.devices, previous)
+        self.devices.set_items(get_bluetooth_devices() if self.powered else [])
+        self.devices.empty = "No devices found" if self.powered else "Bluetooth is off. Press o to turn it on."
 
-    def draw(self):
-        self.screen.erase()
-        height, width = self.screen.getmaxyx()
-        self.screen.bkgd(" ", curses.color_pair(1))
-        if height < 15 or width < 66:
-            self.add(1, 2, "Bluetooth selector needs a 66 x 15 terminal.", curses.A_BOLD)
-            self.add(3, 2, "Resize this window, or press q to quit.")
-            self.screen.refresh()
-            return
+    def buttons(self):
+        trusted = self.devices.selected and self.devices.selected.trusted
+        return (
+            ("r", "Scan", self.scan),
+            ("t", "Untrust" if trusted else "Trust", self.toggle_trust),
+            ("x", "Forget", self.forget),
+            ("o", "Bluetooth off" if self.powered else "Bluetooth on", self.toggle_power),
+        )
 
-        title = " Bluetooth devices "
-        self.add(1, max(0, (width - len(title)) // 2), title, curses.A_BOLD | curses.color_pair(7))
-        self.draw_box(3, 2, height - 10, width - 4, "Devices", self.devices, self.device_index, self.focus == 0)
+    def moved(self):
+        self.pending_forget = None
 
-        power_label = "Turn off" if self.powered else "Turn on"
-        buttons = ((power_label, 1), ("Scan", 2), ("Quit", 3))
-        rendered_width = sum(len(label) + 4 for label, _ in buttons) + 4
-        x = max(2, (width - rendered_width) // 2)
-        for label, focus in buttons:
-            x += self.draw_button(height - 5, x, label, self.focus == focus) + 2
-
-        self.add(height - 3, 2, clipped(self.status, width - 4), curses.color_pair(1))
-        help_text = "←/→ section  ↑/↓ device  Enter connect  p pair  t trust  x forget  r scan  q quit"
-        self.add(height - 1, max(0, (width - len(help_text)) // 2), help_text, curses.color_pair(5))
-        self.screen.refresh()
-
-    def run_device_action(self, verb, command, success):
-        device = self.selected_device
+    def pick(self, pane):
+        device = pane.selected
         if device is None:
             self.status = "No Bluetooth device is selected."
-            return
-        self.status = f"{verb} {device.alias}..."
-        self.draw()
-        result = run(command + [device.address], check=False)
+        elif device.connected:
+            self.hand_off("bluetooth-disconnect", device.address, device.alias)
+        elif device.paired:
+            self.hand_off("bluetooth-connect", device.address, device.alias)
+        else:
+            self.hand_off("bluetooth-pair", device.address, device.alias)
+
+    def device_action(self, command, success):
+        device = self.devices.selected
+        result = run(["bluetoothctl", command, device.address], check=False)
         if result.returncode == 0 and "Failed" not in result.stdout:
             self.refresh_devices()
             self.status = f"{success} {device.alias}."
         else:
-            self.status = (result.stderr.strip() or result.stdout.strip() or f"Could not {verb.lower()} device.")
-
-    def toggle_connection(self):
-        device = self.selected_device
-        if device is None:
-            self.status = "No Bluetooth device is selected."
-        elif device.connected:
-            self.run_device_action("Disconnecting", ["bluetoothctl", "disconnect"], "Disconnected")
-        elif not device.paired:
-            self.status = "Pair this device first with p."
-        else:
-            self.run_device_action("Connecting", ["bluetoothctl", "connect"], "Connected")
-
-    def pair(self):
-        device = self.selected_device
-        if device is None:
-            self.status = "No Bluetooth device is selected."
-        elif device.paired:
-            self.status = f"{device.alias} is already paired. Press x twice to forget it."
-        else:
-            self.run_device_action("Pairing", ["bluetoothctl", "pair"], "Paired")
+            self.status = result.stderr.strip() or result.stdout.strip() or f"Could not {command} device."
 
     def toggle_trust(self):
-        device = self.selected_device
+        device = self.devices.selected
         if device is None:
             self.status = "No Bluetooth device is selected."
-            return
-        command = "untrust" if device.trusted else "trust"
-        success = "Untrusted" if device.trusted else "Trusted"
-        self.run_device_action(f"{success[:-2]}ing", ["bluetoothctl", command], success)
+        elif device.trusted:
+            self.device_action("untrust", "Untrusted")
+        else:
+            self.device_action("trust", "Trusted")
 
     def forget(self):
-        device = self.selected_device
+        device = self.devices.selected
         if device is None:
             self.status = "No Bluetooth device is selected."
-            return
-        if self.pending_forget != device.address:
+        elif self.pending_forget != device.address:
             self.pending_forget = device.address
             self.status = f"Press x again to forget {device.alias}."
-            return
-        self.pending_forget = None
-        self.run_device_action("Forgetting", ["bluetoothctl", "remove"], "Forgot")
+        else:
+            self.pending_forget = None
+            self.device_action("remove", "Forgot")
+
+    def toggle_power(self):
+        target = "off" if self.powered else "on"
+        result = run(["bluetoothctl", "power", target], check=False)
+        self.refresh_devices()
+        self.status = f"Bluetooth turned {target}." if result.returncode == 0 else result.stderr.strip()
+        refresh_bar(BLUETOOTH_SIGNAL)
 
     def scan(self):
+        if self.scanning:
+            return
         if not self.powered:
             self.status = "Turn Bluetooth on before scanning."
             return
-        self.status = "Scanning for Bluetooth devices for 5 seconds..."
-        self.draw()
-        run(["bluetoothctl", "--timeout", "5", "scan", "on"], check=False)
-        self.refresh_devices()
-        self.status = "Bluetooth scan finished."
+        self.scanning = True
+        self.status = "Scanning for 5 seconds…"
 
-    def activate(self):
-        if self.focus == 0:
-            self.toggle_connection()
-        elif self.focus == 1:
-            target = "off" if self.powered else "on"
-            result = run(["bluetoothctl", "power", target], check=False)
+        def done(_):
+            self.scanning = False
             self.refresh_devices()
-            self.status = f"Bluetooth turned {target}." if result.returncode == 0 else result.stderr.strip()
-        elif self.focus == 2:
-            self.scan()
+            self.status = "Bluetooth scan finished."
+
+        self.in_background(
+            lambda: run(["bluetoothctl", "--timeout", "5", "scan", "on"], check=False), done
+        )
+
+
+class PowerSelect(Menu):
+    title = "Session and power"
+    help_text = "1-6 choose, again to confirm   ↑/↓ highlight   Enter choose   Esc cancel"
+    status = "Press a number to choose an action."
+
+    def setup(self):
+        self.actions = Pane("Actions", DIGITS)
+        self.actions.set_items(POWER_ACTIONS)
+        self.panes = [self.actions]
+        self.pending = None
+
+    def moved(self):
+        self.pending = None
+
+    def escape(self):
+        if self.pending:
+            self.pending = None
+            self.status = "Power action cancelled."
         else:
             self.running = False
 
-    def loop(self):
-        init_theme()
-        self.screen.keypad(True)
-        while self.running:
-            self.draw()
-            key = self.screen.getch()
-            if key in (ord("q"), 27):
-                self.running = False
-            elif key == ord("r"):
-                self.scan()
-            elif key == ord("p"):
-                self.pair()
-            elif key == ord("t"):
-                self.toggle_trust()
-            elif key == ord("x"):
-                self.forget()
-            elif key in (curses.KEY_LEFT, curses.KEY_BTAB):
-                self.focus = (self.focus - 1) % 4
-            elif key in (curses.KEY_RIGHT, 9):
-                self.focus = (self.focus + 1) % 4
-            elif key == curses.KEY_UP and self.focus == 0 and self.devices:
-                self.device_index = (self.device_index - 1) % len(self.devices)
-                self.pending_forget = None
-            elif key == curses.KEY_DOWN and self.focus == 0 and self.devices:
-                self.device_index = (self.device_index + 1) % len(self.devices)
-                self.pending_forget = None
-            elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
-                self.activate()
-
-
-class PowerSelect(AudioSelect):
-    def __init__(self, screen):
-        self.screen = screen
-        self.actions = POWER_ACTIONS
-        self.action_index = 0
-        self.pending_action = None
-        self.status = "Enter chooses an action."
-        self.running = True
-
-    def draw(self):
-        self.screen.erase()
-        height, width = self.screen.getmaxyx()
-        self.screen.bkgd(" ", curses.color_pair(1))
-        if height < 14 or width < 52:
-            self.add(1, 2, "Power selector needs a 52 x 14 terminal.", curses.A_BOLD)
-            self.screen.refresh()
-            return
-        title = " Session and power "
-        self.add(1, max(0, (width - len(title)) // 2), title, curses.A_BOLD | curses.color_pair(7))
-        self.draw_box(3, 2, height - 8, width - 4, "Actions", self.actions, self.action_index, True)
-        self.add(height - 3, 2, clipped(self.status, width - 4), curses.color_pair(1))
-        help_text = "↑/↓ move   Enter choose/confirm   Esc/q cancel"
-        self.add(height - 1, max(0, (width - len(help_text)) // 2), help_text, curses.color_pair(5))
-        self.screen.refresh()
-
-    def activate(self):
-        action = self.actions[self.action_index]
-        if action.confirm and self.pending_action != action.id:
-            self.pending_action = action.id
-            self.status = f"Press Enter again to {action.name.lower()}."
+    def pick(self, pane):
+        action = pane.selected
+        if action.confirm and self.pending != action.id:
+            self.pending = action.id
+            self.status = f"Press {pane.key_for(pane.index)} or Enter again to {action.name.lower()}."
             return
         self.running = False
         curses.endwin()
         subprocess.Popen(action.command, stdin=subprocess.DEVNULL, start_new_session=True)
 
-    def loop(self):
-        init_theme()
-        self.screen.keypad(True)
-        while self.running:
-            self.draw()
-            key = self.screen.getch()
-            if key in (ord("q"), 27):
-                if self.pending_action:
-                    self.pending_action = None
-                    self.status = "Power action cancelled."
-                else:
-                    self.running = False
-            elif key == curses.KEY_UP:
-                self.action_index = (self.action_index - 1) % len(self.actions)
-                self.pending_action = None
-            elif key == curses.KEY_DOWN:
-                self.action_index = (self.action_index + 1) % len(self.actions)
-                self.pending_action = None
-            elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
-                self.activate()
+
+# Detached half of the menus: runs after the popup has closed.
+
+
+def notify(title, body, *, replaces=None, failed=False):
+    command = ["notify-send", "--print-id", "--app-name", "Controls", "--expire-time", "8000" if failed else "2500"]
+    if replaces:
+        command += ["--replace-id", replaces]
+    try:
+        return run(command + [title, body], check=False).stdout.strip() or None
+    except OSError:
+        return None
+
+
+def refresh_bar(signal_number):
+    run(["pkill", f"-RTMIN+{signal_number}", "-x", "waybar|.waybar-wrapped"], check=False)
+
+
+def wifi_profile_uuids():
+    return {row[1] for row in get_connection_rows() if row[2] == "802-11-wireless"}
+
+
+def bluetooth(command, address, timeout):
+    try:
+        result = run(["bluetoothctl", command, address], check=False, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("The device did not respond.") from None
+    if result.returncode != 0 or "Failed" in result.stdout:
+        lines = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        raise RuntimeError(lines[-1] if lines else "The device did not respond.")
+
+
+def apply_change(kind, target, label):
+    is_bluetooth = kind.startswith("bluetooth")
+    title = "Bluetooth" if is_bluetooth else "VPN" if kind.startswith("vpn") else "Wi-Fi"
+    ending = kind in ("vpn-down", "bluetooth-disconnect")
+    notice = notify(title, f"{'Disconnecting from' if ending else 'Connecting to'} {label}…")
+    try:
+        if kind == "wifi":
+            run(["nmcli", "--wait", "30", "connection", "up", "uuid", target])
+        elif kind == "wifi-new":
+            before = wifi_profile_uuids()
+            result = run(
+                ["nmcli", "--ask", "--wait", "30", "device", "wifi", "connect", target],
+                check=False,
+                input_text=sys.stdin.read(),
+            )
+            if result.returncode != 0:
+                # Drop the profile this attempt created. Otherwise a mistyped
+                # password is saved and the network never asks for it again.
+                for uuid in wifi_profile_uuids() - before:
+                    run(["nmcli", "connection", "delete", "uuid", uuid], check=False)
+                raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+        elif kind == "vpn-up":
+            # Allow time for the CMU sign-in window and Duo.
+            run(["nmcli", "--wait", "180", "connection", "up", "uuid", target])
+        elif kind == "vpn-down":
+            run(["nmcli", "--wait", "20", "connection", "down", "uuid", target])
+        elif kind == "bluetooth-pair":
+            bluetooth("pair", target, 40)
+            bluetooth("trust", target, 10)
+            bluetooth("connect", target, 30)
+        elif kind == "bluetooth-connect":
+            bluetooth("connect", target, 30)
+        elif kind == "bluetooth-disconnect":
+            bluetooth("disconnect", target, 15)
+        else:
+            raise RuntimeError(f"unknown change: {kind}")
+    except (subprocess.CalledProcessError, RuntimeError) as error:
+        detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+        notify(title, f"{label}: {detail}", replaces=notice, failed=True)
+        return 1
+    finally:
+        refresh_bar(BLUETOOTH_SIGNAL if is_bluetooth else NETWORK_SIGNAL)
+    notify(title, f"{'Disconnected from' if ending else 'Connected to'} {label}", replaces=notice)
+    return 0
 
 
 def self_test():
@@ -1099,6 +1141,18 @@ def self_test():
         WifiNetwork("Home", 77, "WPA2", True, "uuid-home"),
         WifiNetwork("Cafe", 42, "WPA2", False, None),
     ]
+    assert parse_wifi_profiles("u1\nHome\n\nu2\nHome\n\nu3\nCafe\n", {"u1": False, "u2": True, "u3": False}) == {
+        "Home": "u2", "Cafe": "u3",
+    }
+    saved = WifiNetwork("Library", 20, "WPA2", False, "uuid-library")
+    assert sorted(wifi + [saved], key=wifi_order)[1] == saved
+    rescanned = [WifiNetwork("Cafe", 90, "WPA2", False), saved]
+    assert [(n.ssid, n.signal) for n in merge_networks(wifi, rescanned)] == [
+        ("Home", 77), ("Cafe", 90), ("Library", 20),
+    ]
+    pane = Pane("Wi-Fi", DIGITS)
+    pane.set_items(wifi)
+    assert (pane.index_for("2"), pane.index_for("3"), pane.index_for("a")) == (1, None, None)
     bluetooth = parse_bluetooth_info(
         "AA:BB:CC:DD:EE:FF",
         "Alias: Headphones\nPaired: yes\nTrusted: yes\nConnected: no\nBlocked: no\nBattery Percentage: 0x4b (75)\n",
@@ -1110,6 +1164,8 @@ def self_test():
 
 
 def main():
+    if sys.argv[1:2] == ["apply"]:
+        sys.exit(apply_change(*sys.argv[2:5]))
     parser = argparse.ArgumentParser(description="Select audio, network, Bluetooth, and power controls")
     parser.add_argument(
         "mode", nargs="?", choices=("audio", "network", "bluetooth", "power", "cycle-output"), default="audio",

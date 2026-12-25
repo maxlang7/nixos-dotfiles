@@ -10,6 +10,8 @@
   systemd,
   hyprland,
   hyprlock,
+  libnotify,
+  procps,
 }:
 
 writeShellApplication {
@@ -25,6 +27,8 @@ writeShellApplication {
     systemd
     hyprland
     hyprlock
+    libnotify
+    procps
   ];
 
   text = ''
