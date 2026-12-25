@@ -123,7 +123,7 @@ POWER_ACTIONS = (
     PowerAction("lock", "Lock screen", ("hyprlock",), False),
     PowerAction("suspend", "Suspend", ("systemctl", "suspend")),
     PowerAction("hibernate", "Hibernate", ("systemctl", "hibernate")),
-    PowerAction("logout", "Log out of Hyprland", ("hyprctl", "dispatch", "exit")),
+    PowerAction("logout", "Log out of Hyprland", ("hyprctl", "dispatch", "hl.dsp.exit()")),
     PowerAction("reboot", "Restart computer", ("systemctl", "reboot")),
     PowerAction("poweroff", "Shut down computer", ("systemctl", "poweroff")),
 )
