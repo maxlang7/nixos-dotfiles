@@ -32,6 +32,7 @@
     user = "maxlang";
     privateModule = /etc/nixos/private/system.nix;
     mkNixosSystem = { hostName, modules, homeModules, fallback ? false }: let
+      loadPrivate = !fallback && hostName != "simple" && builtins.pathExists privateModule;
       pkgs-current = import nixpkgs-unstable { inherit system; config.allowUnfree = true; };
       pkgs-unstable = import (if fallback then nixpkgs else nixpkgs-unstable) {
         inherit system;
@@ -49,7 +50,16 @@
           inherit pkgs-unstable pkgs-current inputs user hostName fallback;
         };
         modules = modules
-          ++ nixpkgs.lib.optional (!fallback && hostName != "simple" && builtins.pathExists privateModule) privateModule
+          ++ nixpkgs.lib.optional loadPrivate privateModule
+          ++ nixpkgs.lib.optional (hostName == "Aragorn" && !fallback && !loadPrivate) {
+            # Pure evaluation cannot see the local Wi-Fi and WireGuard module.
+            system.preSwitchChecks.aragornPrivate = ''
+              if [[ -f /etc/nixos/private/system.nix ]]; then
+                echo "Aragorn's local settings were omitted. Rebuild with --impure or use nrs."
+                exit 1
+              fi
+            '';
+          }
           ++ nixpkgs.lib.optionals (!fallback) [
           home-manager.nixosModules.home-manager
           ({ config, pkgs, ... }: let

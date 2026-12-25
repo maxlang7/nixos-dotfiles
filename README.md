@@ -94,14 +94,15 @@ To apply this configuration (assuming Nix is installed with flakes enabled):
 git clone https://github.com/maxlang7/nixos-dotfiles /etc/nixos
 
 # Validate Aragorn without activation
-nixos-rebuild dry-build --flake /etc/nixos#Aragorn
+nixos-rebuild dry-build --impure --flake /etc/nixos#Aragorn
 
 # After explicit approval for this rebuild, authenticate locally in the popup
 /etc/nixos/artifacts/scripts/nixos-rebuild-waybar.sh start
 ```
 
-For a machine with a local module at `/etc/nixos/private/system.nix`, add
-`--impure` to the rebuild command to load that module. The public flake can
-build without it. Keep local machine settings and credentials outside Git.
+On Aragorn, use `nrs` or include `--impure` on manual rebuilds. A pre-switch
+check stops activation if the build omitted an existing local module at
+`/etc/nixos/private/system.nix`. This protects Wi-Fi and WireGuard settings.
+The public flake can still build without it. Keep local settings and credentials outside Git.
 
 *“Brevity is the soul of wit”*
