@@ -8,7 +8,8 @@ No additional Git fetch happens during activation.
 
 Waybar rebuilds automatically snapshot T3 settings before evaluating the flake.
 On Aragorn, `nrs` and `nrsu` open that same rebuild popup. Nightly automatic
-upgrades also snapshot settings first, running the export as the desktop user.
+updates also refresh the snapshot, running the export as the desktop user, but
+only the next rebuild of the checkout includes it.
 These changes require activation, except for the directly referenced Waybar script.
 Missing live settings are skipped on a new machine; malformed settings stop the
 rebuild rather than silently shipping a stale snapshot.
