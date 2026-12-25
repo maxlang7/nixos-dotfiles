@@ -14,7 +14,7 @@ def hyprland_state(command):
 
 def fullscreen_outputs(monitors, clients):
     fullscreen_workspaces = {
-        window["workspace"]["id"]
+        window["workspace"]["name"]
         for window in clients
         if window["mapped"] and not window["hidden"] and window["fullscreen"] & 2
     }
@@ -22,7 +22,7 @@ def fullscreen_outputs(monitors, clients):
         monitor["name"]
         for monitor in monitors
         if any(
-            monitor[key]["id"] in fullscreen_workspaces
+            (monitor.get(key) or {}).get("name") in fullscreen_workspaces
             for key in ("activeWorkspace", "specialWorkspace")
         )
     }
