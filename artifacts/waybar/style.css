@@ -70,6 +70,10 @@ window#waybar {
     color: #d79921;
 }
 
+#custom-nixos-rebuild.failed {
+    color: #cc241d;
+}
+
 #custom-codex-usage-cmu,
 #custom-claude-usage,
 #custom-grok-usage {

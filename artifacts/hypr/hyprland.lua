@@ -110,6 +110,8 @@ end
 for name, command in pairs(scratchpads) do
     hl.workspace_rule({ workspace = "special:" .. name, gaps_in = 0, gaps_out = 10, on_created_empty = command })
 end
+-- The rebuild terminal matches the SUPER+K scratchpad. Waybar opens it.
+hl.workspace_rule({ workspace = "special:nixos-rebuild", gaps_in = 0, gaps_out = 10 })
 hl.workspace_rule({ workspace = "1", default = true })
 hl.window_rule({ match = { workspace = [=[special:music]=] }, opacity = "1 1" })
 hl.window_rule({ match = { title = [=[^clipse$]=] }, opacity = "0.9 0.9" })
