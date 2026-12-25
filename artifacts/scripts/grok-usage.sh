@@ -16,7 +16,7 @@ emit() {
 }
 
 markup() {
-  printf '<span size="120%%" rise="-4pt">%s</span>\u2009<span rise="-3.5pt">%s</span>' "$icon" "$1"
+  printf '%s<span size="50%%"> </span>%s' "$icon" "$1"
 }
 
 fail() {

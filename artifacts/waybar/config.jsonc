@@ -32,7 +32,7 @@
     "custom/battery"
   ],
   "custom/powerbutton": {
-    "format": "<span size='105%'>󰐥</span>",
+    "format": "󰐥",
     "tooltip": true,
     "tooltip-format": "Session and power",
     "on-click": "popup-launch power 700 520 audio-select power"
@@ -42,14 +42,14 @@
     "return-type": "json",
     "restart-interval": 2,
     "exec-on-event": false,
-    "format": "<span size='120%'>{}</span>",
+    "format": "{}",
     "tooltip": true,
     "on-click": "/etc/nixos/artifacts/scripts/nixos-rebuild-waybar.sh start",
     "on-click-right": "/etc/nixos/artifacts/scripts/nixos-rebuild-waybar.sh update",
     "on-click-middle": "/etc/nixos/artifacts/scripts/nixos-rebuild-waybar.sh show"
   },
   "custom/capture": {
-    "format": "<span size='132%' rise='-2pt'>󰑋</span>",
+    "format": "<span size='120%'>󰑋</span>",
     "tooltip": true,
     "tooltip-format": "Record screen, window, microphone, or application audio",
     "on-click": "popup-launch recorder 1000 700 capture-select"
@@ -70,11 +70,11 @@
   //   "exec": "uairctl fetch '{\"text\":\"{time}\",\"class\":\"{state}\",\"percentage\":{percent}}'"
   // },
   "backlight": {
-    "format": "☀ {percent}%",
+    "format": "󰖨<span size='50%'> </span>{percent}%",
     "tooltip-format": "Screen brightness: {percent}%"
   },
   "custom/codex-usage-cmu": {
-    "exec": "CODEX_HOME=/home/maxlang/.codex /etc/nixos/artifacts/scripts/codex-usage.sh CMU '⚙'",
+    "exec": "CODEX_HOME=/home/maxlang/.codex /etc/nixos/artifacts/scripts/codex-usage.sh CMU '󰒓'",
     "return-type": "json",
     "escape": false,
     "interval": 60,
@@ -84,7 +84,7 @@
     "on-click-right": "ghostty -e codex"
   },
   "custom/claude-usage": {
-    "exec": "/etc/nixos/artifacts/scripts/claude-usage.sh Claude '✳'",
+    "exec": "/etc/nixos/artifacts/scripts/claude-usage.sh Claude '󰛄'",
     "return-type": "json",
     "escape": false,
     "interval": 60,
@@ -107,7 +107,7 @@
     "on-click": "/etc/nixos/artifacts/scripts/hypridle-toggle.sh toggle && pkill -SIGRTMIN+9 waybar",
     "interval": 10,
     "signal": 9,
-    "format": "<span size='116%' rise='-2pt'>{}</span>",
+    "format": "{}",
     "return-type": "json",
     "tooltip": true
   },
@@ -116,7 +116,7 @@
     "on-click": "/etc/nixos/artifacts/scripts/wlsunset-toggle.sh toggle && pkill -SIGRTMIN+13 waybar",
     "interval": 10,
     "signal": 13,
-    "format": "<span size='132%' rise='-0.5pt'>{}</span>",
+    "format": "{}",
     "return-type": "json",
     "tooltip": true
   },
@@ -126,7 +126,7 @@
     "on-click-right": "/etc/nixos/artifacts/scripts/notification-toggle.sh history",
     "interval": 5,
     "signal": 11,
-    "format": "<span size='120%' rise='-0.5pt'>{}</span>",
+    "format": "{}",
     "return-type": "json",
     "tooltip": true
   },
@@ -167,7 +167,7 @@
     "tooltip": false
   },
   "custom/run-streak": {
-    "format": "<span size='90%' rise='0.5pt'>🔥</span>{}",
+    "format": "<span size='80%' rise='1pt'>🔥</span><span size='30%'> </span>{}",
     "exec": "bash /etc/nixos/artifacts/scripts/run-streak.sh",
     "interval": 1,
     "tooltip": true,
@@ -195,19 +195,19 @@
   },
   "pulseaudio": {
     //"scroll-step": 1,
-    "format": "{icon} <span rise='1.5pt'>{volume}%</span>",
-    "format-bluetooth": "{icon} {volume}%",
-    "format-muted": "<span size='150%' rise='-0.5pt'></span>",
+    "format": "{icon}<span size='50%'> </span>{volume}%",
+    "format-bluetooth": "{icon}<span size='50%'> </span>{volume}%",
+    "format-muted": "",
     "format-icons": {
-      "headphone": "<span size='100%' rise='-0.5pt'></span>",
-      "headphones": "<span size='100%' rise='-0.5pt'></span>",
-      "hands-free": "<span size='75%' rise='-0.5pt'></span>",
-      "handsfree": "<span size='75%' rise='-0.5pt'></span>",
-      "headset": "<span size='75%' rise='-0.5pt'></span>",
-      "phone": "<span size='150%' rise='-0.5pt'></span>",
-      "portable": "<span size='150%' rise='-0.5pt'></span>",
-      "car": "<span size='150%' rise='-0.5pt'></span>",
-      "default": ["<span size='150%' rise='-0.5pt'></span>", "<span size='150%' rise='-0.5pt'></span>"]
+      "headphone": "",
+      "headphones": "",
+      "hands-free": "",
+      "handsfree": "",
+      "headset": "",
+      "phone": "",
+      "portable": "",
+      "car": "",
+      "default": ["", ""]
     },
     "on-click": "popup-launch audio 1000 700 audio-select audio",
     "on-click-right": "audio-select cycle-output"
@@ -220,7 +220,7 @@
   },
   "cpu": {
     "interval": 5,
-    "format": "CPU {usage}%",
+    "format": "CPU {usage}%",
     "on-click": "popup-launch btop 1200 760 btop",
     "on-click-right": "popup-launch htop 1200 760 htop"
   },

@@ -11,7 +11,7 @@ set -u
 # rotating it here could log Claude Code out.
 
 account_label=${1:-Claude}
-account_symbol=${2:-✳}
+account_symbol=${2:-󰛄}
 creds_file=${CLAUDE_CREDENTIALS_JSON:-$HOME/.claude/.credentials.json}
 usage_url=${CLAUDE_USAGE_URL:-https://api.anthropic.com/api/oauth/usage}
 t3_logs=${T3_PROVIDER_LOGS:-$HOME/.t3/userdata/logs/provider}
@@ -23,7 +23,7 @@ poll_seconds=600
 error_json() {
   jq -cn --arg text "$1" --arg tooltip "$2" --arg account "$account_label" \
     --arg symbol "$account_symbol" '
-    {text:("<span size=\"120%\" rise=\"-4.5pt\">" + $symbol + "</span> <span rise=\"-4pt\">" + $text + "</span>"),
+    {text:($symbol + "<span size=\"50%\"> </span>" + $text),
      tooltip:($account + ": " + $tooltip),
      class:"error"}'
 }
@@ -153,7 +153,7 @@ if [ -n "$five_pct" ]; then
 fi
 
 jq -cn \
-  --arg text "<span size=\"120%\" rise=\"-4.5pt\">$account_symbol</span> <span rise=\"-4pt\">$five_str ($week_str)</span>" \
+  --arg text "$account_symbol<span size=\"50%\"> </span>$five_str ($week_str)" \
   --arg tooltip "$tooltip" \
   --arg class "$class" \
   '{text:$text,tooltip:$tooltip,class:$class}'

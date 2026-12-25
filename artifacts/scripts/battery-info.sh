@@ -4,7 +4,7 @@
 # energy_*/power_now (µWh/µW) instead, so handle both.
 
 BAT=${BAT_OVERRIDE:-$(echo /sys/class/power_supply/BAT*)}
-[ -d "$BAT" ] || { jq -cn '{"text":"<span size=\"130%\" rise=\"-1.5pt\">󰂑</span>","tooltip":"No battery found"}'; exit 0; }
+[ -d "$BAT" ] || { jq -cn '{"text":"󰂑","tooltip":"No battery found"}'; exit 0; }
 
 r() { cat "$BAT/$1" 2>/dev/null; }
 
@@ -100,5 +100,5 @@ tip=$(printf '%s\n' \
 
 display_time=""
 [ -n "$eta" ] && display_time=" (${eta% until *})"
-jq -cn --arg t "<span size=\"130%\" rise=\"-1.5pt\">$icon</span> $cap%$display_time" --arg tt "$tip" --arg c "$class" --argjson p "${cap:-0}" \
+jq -cn --arg t "$icon<span size=\"50%\"> </span>$cap%$display_time" --arg tt "$tip" --arg c "$class" --argjson p "${cap:-0}" \
   '{"text":$t,"tooltip":$tt,"class":$c,"percentage":$p}'

@@ -1,22 +1,29 @@
+/* Propo draws icons at their natural size, already centered on the digits.
+   The Mono variant shrinks them to one cell, which needs per-icon fixes. */
 * {
     font-size: 15px;
-    font-family: "0xProto Nerd Font Mono";
+    font-family: "0xProto Nerd Font Propo";
 }
 
 window#waybar {
     background: #282828;
     color: #fbf1c7;
-    padding: 0 6px;
+}
+
+/* The only horizontal spacing rule: every module gets the same padding. */
+.module {
+    margin: 0;
+    padding: 0 7px;
 }
 
 #custom-capture {
     color: #b16286;
+    padding-bottom: 1px; /* centers the enlarged icon */
 }
 
-#custom-codex-usage-cmu,
-#custom-claude-usage,
-#custom-hypridle {
-    margin-left: 5px;
+/* The flame emoji has its own blank edge. */
+#custom-run-streak {
+    padding-left: 5px;
 }
 
 #custom-wlsunset,
@@ -53,13 +60,16 @@ window#waybar {
     color: #928374;
 }
 
-
-#custom-powerbutton {
-    margin-left: 6px;
+/* Fixed width, so the bar does not shift when the spinner replaces the icon. */
+#custom-nixos-rebuild {
+    min-width: 13px;
 }
 
-#custom-nixos-rebuild {
-    margin-left: 7px;
+/* Spinner frames sit high in their cell, and only Mono keeps them in place. */
+#custom-nixos-rebuild.running,
+#custom-nixos-rebuild.authenticating {
+    font-family: "0xProto Nerd Font Mono";
+    padding-top: 6px;
 }
 
 #custom-nixos-rebuild.running {
@@ -74,47 +84,16 @@ window#waybar {
     color: #cc241d;
 }
 
-#custom-codex-usage-cmu,
-#custom-claude-usage,
-#custom-grok-usage {
-    margin-top: -2px;
-}
-
+/* The buttons carry 3px of the 7px, which also separates the numbers. */
 #workspaces {
-    margin-left: 3px;
-}
-
-#custom-hypridle,
-#custom-wlsunset,
-#custom-notifications,
-#backlight,
-#custom-codex-usage-cmu,
-#custom-claude-usage,
-#custom-grok-usage,
-#custom-capture,
-#clock,
-#custom-run-streak {
-    margin-left: 7px;
-}
-
-#custom-grok-usage {
-    margin-left: 4px;
-}
-
-#bluetooth,
-#custom-bluetooth,
-#pulseaudio,
-#memory,
-#cpu,
-#custom-battery {
-    margin-left: 9px;
+    padding: 0 4px;
 }
 
 #workspaces button {
     min-width: 0;
     min-height: 0;
     margin: 0;
-    padding: 0 1px;
+    padding: 0 3px;
     color: #fbf1c7;
 }
 
@@ -144,6 +123,4 @@ window#waybar {
 
 #custom-battery {
     color: #b16286;
-    margin-top: 2px;
-    margin-right: 10px;
 }
