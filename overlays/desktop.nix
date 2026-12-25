@@ -12,6 +12,19 @@ final: prev: {
     };
     meta = old.meta // { platforms = [ "x86_64-linux" ]; };
   });
+  # nixos-unstable lags Claude Code releases. The pin retires itself once
+  # nixpkgs ships this version or newer.
+  claude-code = if prev.lib.versionOlder prev.claude-code.version "2.1.358" then
+    prev.claude-code.override {
+      manifest = {
+        version = "2.1.358";
+        platforms.linux-x64 = {
+          binary = "claude.zst";
+          checksum = "b6c7bb2d1f4e027908d26d995486368c4e28b394a9f2534d3dadfbc1660b3612";
+        };
+      };
+    }
+  else prev.claude-code;
   # Use OpenAI's complete release package to avoid a large Rust build.
   codex = prev.stdenvNoCC.mkDerivation {
     pname = "codex";
