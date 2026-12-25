@@ -84,6 +84,23 @@ in
   zramSwap.enable = true;
   nix.settings.max-jobs = 1;
 
+  # Cap each T3 agent so a runaway command dies instead of the desktop.
+  systemd.user.units."t3code-.scope" = {
+    overrideStrategy = "asDropin";
+    text = ''
+      [Scope]
+      MemoryMax=5G
+      MemorySwapMax=1G
+      OOMPolicy=continue
+    '';
+  };
+
+  # Kill the worst offender before memory runs out completely.
+  services.earlyoom = {
+    enable = true;
+    enableNotifications = true;
+  };
+
   systemd.services.chord = lib.mkIf (!fallback) {
     description = "Chord messaging backend";
     wantedBy = [ "multi-user.target" ];
