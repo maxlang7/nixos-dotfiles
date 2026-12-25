@@ -1,4 +1,4 @@
-Default player shortcuts: l shows lyrics, q toggles queue, r toggles repeat, s toggles shuffle.
+Default player shortcuts: l toggles lyrics, q toggles queue, r toggles repeat, s toggles shuffle.
 
 The installed app is nixpkgs feishin. Saved settings keep custom queue, repeat, and
 shuffle shortcuts. Empty ones pick up q, r, and s on the next launch.
@@ -79,39 +79,35 @@ diff --git a/src/renderer/store/settings.store.ts b/src/renderer/store/settings.
 diff --git a/src/renderer/features/player/hooks/use-playback-hotkeys.ts b/src/renderer/features/player/hooks/use-playback-hotkeys.ts
 --- a/src/renderer/features/player/hooks/use-playback-hotkeys.ts
 +++ b/src/renderer/features/player/hooks/use-playback-hotkeys.ts
-@@ -2,10 +2,12 @@
+@@ -2,10 +2,11 @@
  
  import { HotkeyItem, useHotkeys } from '/@/renderer/hooks/use-hotkeys';
  import { useHotkeySettings, usePlayerStore } from '/@/renderer/store';
-+import { useSetFullScreenPlayerStore } from '/@/renderer/store/full-screen-player.store';
++import { useFullScreenPlayerStore } from '/@/renderer/store/full-screen-player.store';
  
  export const usePlaybackHotkeys = () => {
      const { bindings } = useHotkeySettings();
      const player = usePlayerStore();
-+    const setFullScreenPlayer = useSetFullScreenPlayerStore();
  
      const playbackHotkeysItems = useMemo(() => {
          const hotkeyItems: HotkeyItem[] = [];
-@@ -21,6 +23,10 @@
+@@ -21,6 +22,16 @@
              { binding: bindings.playPause, handler: () => player.mediaTogglePlayPause() },
              { binding: bindings.previous, handler: () => player.mediaPrevious(false) },
              { binding: bindings.previousAlbum, handler: () => player.mediaPrevious(true) },
 +            {
 +                binding: bindings.showLyrics,
-+                handler: () => setFullScreenPlayer({ activeTab: 'lyrics', expanded: true }),
++                handler: () => {
++                    const { actions, activeTab, expanded } = useFullScreenPlayerStore.getState();
++                    actions.setStore({
++                        activeTab: 'lyrics',
++                        expanded: !expanded || activeTab !== 'lyrics',
++                    });
++                },
 +            },
              { binding: bindings.skipBackward, handler: () => player.mediaSkipBackward() },
              { binding: bindings.skipForward, handler: () => player.mediaSkipForward() },
              { binding: bindings.stop, handler: () => player.mediaStop() },
-@@ -36,7 +42,7 @@
-         });
- 
-         return hotkeyItems;
--    }, [bindings, player]);
-+    }, [bindings, player, setFullScreenPlayer]);
- 
-     useHotkeys(playbackHotkeysItems);
- };
 diff --git a/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx b/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
 --- a/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
 +++ b/src/renderer/features/settings/components/hotkeys/hotkey-manager-settings.tsx
