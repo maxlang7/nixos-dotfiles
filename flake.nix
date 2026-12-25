@@ -31,8 +31,10 @@
     system = "x86_64-linux";
     user = "maxlang";
     privateModule = /etc/nixos/private/system.nix;
-    mkNixosSystem = { hostName, modules, homeModules, fallback ? false }: let
-      loadPrivate = !fallback && hostName != "simple" && builtins.pathExists privateModule;
+    # Everything needed to evaluate a host: shared by the real systems and the
+    # VM test, which leaves out the private module and its secrets.
+    mkHost = { hostName, modules, homeModules, fallback ? false, private ? true }: let
+      loadPrivate = private && !fallback && hostName != "simple" && builtins.pathExists privateModule;
       pkgs-current = import nixpkgs-unstable { inherit system; config.allowUnfree = true; };
       pkgs-unstable = import (if fallback then nixpkgs else nixpkgs-unstable) {
         inherit system;
@@ -44,14 +46,13 @@
         ];
       };
     in
-      nixpkgs.lib.nixosSystem {
-        inherit system;
+      {
         specialArgs = {
           inherit pkgs-unstable pkgs-current inputs user hostName fallback;
         };
         modules = modules
           ++ nixpkgs.lib.optional loadPrivate privateModule
-          ++ nixpkgs.lib.optional (hostName == "Aragorn" && !fallback && !loadPrivate) {
+          ++ nixpkgs.lib.optional (private && hostName == "Aragorn" && !fallback && !loadPrivate) {
             # Pure evaluation cannot see the local Wi-Fi and WireGuard module.
             system.preSwitchChecks.aragornPrivate = ''
               if [[ -f /etc/nixos/private/system.nix ]]; then
@@ -82,20 +83,37 @@
           })
         ];
       };
+    mkNixosSystem = host: nixpkgs.lib.nixosSystem ({ inherit system; } // mkHost host);
+    aragorn = {
+      hostName = "Aragorn";
+      modules = [
+        ./hosts/Aragorn/configuration.nix
+        ./modules/nixos/blueferry.nix
+      ];
+      homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ];
+    };
+    runTest = test: nixpkgs.lib.nixos.runTest {
+      imports = [ test ];
+      hostPkgs = nixpkgs.legacyPackages.${system};
+    };
   in {
+    # The nightly update must pass these before it touches the running system.
+    checks.${system} = {
+      autoupgrade = runTest ./tests/autoupgrade.nix;
+      boot-fallback = runTest ./tests/boot-fallback.nix;
+      desktop = runTest (import ./tests/desktop.nix {
+        inherit user;
+        inherit (inputs) self;
+        host = mkHost (aragorn // { private = false; });
+      });
+    };
+
     packages.${system}.calendar-tui = let
       pkgs = import nixpkgs { inherit system; };
     in pkgs.callPackage ./packages/calendar-tui { craneLib = inputs.crane.mkLib pkgs; };
 
     nixosConfigurations = {
-      Aragorn = mkNixosSystem {
-        hostName = "Aragorn";
-        modules = [
-          ./hosts/Aragorn/configuration.nix
-          ./modules/nixos/blueferry.nix
-        ];
-        homeModules = [ ./hosts/Aragorn/home.nix ./modules/home_manager/blueferry.nix ];
-      };
+      Aragorn = mkNixosSystem aragorn;
       Aragorn-fallback = mkNixosSystem {
         hostName = "Aragorn";
         fallback = true;
