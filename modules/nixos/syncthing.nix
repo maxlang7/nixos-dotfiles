@@ -11,11 +11,13 @@
     settings = {
       devices = {
         "Up" = { id = "5UMGQQ6-3N3DXSU-F4PI5Z6-ON6SHAP-ACDIVYH-FURDVR4-X5V7ED6-TOUQJAS"; };
+        "Gandalf" = { id = "JJGMFHO-BRU4PHJ-55YIJCT-RT4HBSW-UIMZMA3-7PY4W2U-D3Q3PYY-LRWATAM"; };
       };
       folders = {
         "navidrome" = {
           path = "/home/${user}/Music/navidrome";
-          devices = [ "Up" ];
+          # Gandalf runs Navidrome.
+          devices = [ "Gandalf" ];
           versioning = {
             type = "simple";
             params = { keep = "5"; };
