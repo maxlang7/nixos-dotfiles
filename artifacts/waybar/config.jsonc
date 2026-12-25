@@ -17,6 +17,7 @@
     // "custom/timer",
     "backlight",
     "custom/codex-usage-cmu",
+    "custom/claude-usage",
     "custom/grok-usage",
     "custom/capture"
     // "mpris"
@@ -81,6 +82,16 @@
     "tooltip": true,
     "on-click": "pkill -SIGRTMIN+10 waybar",
     "on-click-right": "ghostty -e codex"
+  },
+  "custom/claude-usage": {
+    "exec": "/etc/nixos/artifacts/scripts/claude-usage.sh Claude '✳'",
+    "return-type": "json",
+    "escape": false,
+    "interval": 60,
+    "signal": 12,
+    "tooltip": true,
+    "on-click": "pkill -SIGRTMIN+12 waybar",
+    "on-click-right": "ghostty -e claude"
   },
   "custom/grok-usage": {
     "exec": "/etc/nixos/artifacts/scripts/grok-usage.sh '󰚩'",
