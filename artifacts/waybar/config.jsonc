@@ -105,7 +105,7 @@
   "custom/hypridle": {
     "exec": "/etc/nixos/artifacts/scripts/hypridle-toggle.sh",
     "on-click": "/etc/nixos/artifacts/scripts/hypridle-toggle.sh toggle && pkill -SIGRTMIN+9 waybar",
-    "interval": 10,
+    "interval": 30,
     "signal": 9,
     "format": "{}",
     "return-type": "json",
@@ -114,7 +114,7 @@
   "custom/wlsunset": {
     "exec": "/etc/nixos/artifacts/scripts/wlsunset-toggle.sh",
     "on-click": "/etc/nixos/artifacts/scripts/wlsunset-toggle.sh toggle && pkill -SIGRTMIN+13 waybar",
-    "interval": 10,
+    "interval": 30,
     "signal": 13,
     "format": "{}",
     "return-type": "json",
@@ -124,7 +124,7 @@
     "exec": "/etc/nixos/artifacts/scripts/notification-toggle.sh",
     "on-click": "/etc/nixos/artifacts/scripts/notification-toggle.sh toggle && pkill -SIGRTMIN+11 waybar",
     "on-click-right": "/etc/nixos/artifacts/scripts/notification-toggle.sh history",
-    "interval": 5,
+    "interval": 30,
     "signal": 11,
     "format": "{}",
     "return-type": "json",
@@ -169,14 +169,14 @@
   "custom/run-streak": {
     "format": "<span size='80%' rise='1pt'>🔥</span><span size='30%'> </span>{}",
     "exec": "bash /etc/nixos/artifacts/scripts/run-streak.sh",
-    "interval": 1,
+    "interval": 3600,
     "tooltip": true,
     "tooltip-format": "Run streak length"
   },
   "custom/network": {
     "exec": "python3 /etc/nixos/artifacts/scripts/waybar-network.py",
     "return-type": "json",
-    "interval": 5,
+    "interval": 15,
     "signal": 15,
     "escape": false,
     "tooltip": true,
@@ -188,7 +188,7 @@
   "custom/bluetooth": {
     "exec": "waybar-bluetooth",
     "return-type": "json",
-    "interval": 3,
+    "interval": 15,
     "signal": 16,
     "format": "{}",
     "on-click": "popup-launch bluetooth 900 650 audio-select bluetooth"
@@ -228,7 +228,7 @@
     "exec": "/etc/nixos/artifacts/scripts/battery-info.sh",
     "return-type": "json",
     "escape": false,
-    "interval": 5,
+    "interval": 30,
     "format": "{}",
     "tooltip": true,
     "on-click": "popup-launch btop 1200 760 btop",

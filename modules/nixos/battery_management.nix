@@ -32,6 +32,11 @@
       CPU_SCALING_GOVERNOR_ON_AC = "performance"; # Performance governor on AC
       CPU_SCALING_GOVERNOR_ON_BAT = "powersave";   # Powersave governor on battery
 
+      # Same values as `tlp power-saver`, applied whenever AC is unplugged.
+      CPU_ENERGY_PERF_POLICY_ON_BAT = "power";
+      PLATFORM_PROFILE_ON_BAT = "low-power";
+      INTEL_GPU_POWER_PROFILE_ON_BAT = "power_saving";
+
       # USB autosuspend
       USB_AUTOSUSPEND = 1;                      # Enable USB autosuspend
       USB_AUTOSUSPEND_DISABLE_ON_WAKEUP = 1; # Recommended

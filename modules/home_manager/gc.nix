@@ -6,4 +6,5 @@
     dates = "daily";
     options = "--delete-older-than 7d";
   };
+  systemd.user.services.nix-gc.Unit.ConditionACPower = true;
 }

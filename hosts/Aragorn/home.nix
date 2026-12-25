@@ -60,7 +60,7 @@ in
       ${pkgs.bash}/bin/bash ${../../artifacts/scripts/adopt-desktop-configs.sh} \
       ${lib.escapeShellArg config.xdg.configHome} ${lib.escapeShellArg config.xdg.stateHome}
   '';
-  # One wake-up every five minutes; the app refreshes the full cache hourly.
+  # One wake-up every thirty minutes; the app refreshes the full cache hourly.
   systemd.user.services.calendar-tui-sync = {
     Unit.Description = "Sync CMU Google Calendar cache";
     Service = {
@@ -71,9 +71,9 @@ in
     };
   };
   systemd.user.timers.calendar-tui-sync = {
-    Unit.Description = "Refresh CMU calendar every five minutes";
+    Unit.Description = "Refresh CMU calendar every thirty minutes";
     Timer = {
-      OnCalendar = "*-*-* *:0/5:00";
+      OnCalendar = "*-*-* *:0/30:00";
       Persistent = true;
       AccuracySec = "15s";
     };
