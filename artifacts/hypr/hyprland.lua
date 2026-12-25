@@ -93,6 +93,23 @@ hl.animation({ leaf = "workspacesIn", enabled = true, speed = 1.21, bezier = "al
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 1.94, bezier = "almostLinear", style = "fade" })
 
 -- Scratchpads and window rules
+-- Opening an empty scratchpad starts its app. Windows launched silently at login
+-- do not trigger this, so nothing starts twice.
+local scratchpads = {
+    terminal = "ghostty",
+    t3code = "t3code-desktop",
+}
+if not os.getenv("ARAGORN_RECOVERY") then
+    scratchpads.music = "feishin"
+    scratchpads["music-edit"] = "ghostty -e yazi ~/Music/navidrome/ & sleep 0.1; picard"
+    scratchpads.email = "/home/maxlang/Projects/tandem-mail/scripts/launch.sh --scratchpad"
+    scratchpads.todo = [=[ghostty --background-opacity=1 --class=taskwarrior --title="Tasks" -e env -u NO_COLOR taskwarrior-tui]=]
+    scratchpads.im = "/home/maxlang/Projects/chord/scripts/launch.sh"
+    scratchpads.calendar = [=[ghostty --background-opacity=1 --class=cmu-calendar --title="CMU Calendar" -e calendar-tui]=]
+end
+for name, command in pairs(scratchpads) do
+    hl.workspace_rule({ workspace = "special:" .. name, gaps_in = 0, gaps_out = 10, on_created_empty = command })
+end
 hl.workspace_rule({ workspace = "1", default = true })
 hl.window_rule({ match = { workspace = [=[special:music]=] }, opacity = "1 1" })
 hl.window_rule({ match = { title = [=[^clipse$]=] }, opacity = "0.9 0.9" })
