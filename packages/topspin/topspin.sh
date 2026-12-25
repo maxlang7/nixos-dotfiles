@@ -38,5 +38,8 @@ fi
 # which the Windows client reaches on localhost:22350. Do not start the bundled
 # Windows CodeMeter.exe: it would fight the native one for that port.
 
+# That unit also stops CodeMeter again after TopSpin exits.
+systemctl start --no-ask-password topspin-license.service || echo "Could not start the CodeMeter license service." >&2
+
 cd "$install_root"
 exec wine cmd /c topspin.cmd "$@"
