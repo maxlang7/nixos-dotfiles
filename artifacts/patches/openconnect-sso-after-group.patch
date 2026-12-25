@@ -1,0 +1,12 @@
+--- a/library.c
++++ b/library.c
+@@ -1852,6 +1852,9 @@
+ 
+ 		if (!vpninfo->xmlpost)
+ 			goto retry;
++		/* The SSO URL in this response belongs to the previously
++		 * selected group. Re-post before opening the webview. */
++		return OC_FORM_RESULT_NEWGROUP;
+ 	}
+ 
+ 	if (ret == OC_FORM_RESULT_CANCELLED || ret < 0)

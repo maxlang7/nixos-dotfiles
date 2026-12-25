@@ -38,9 +38,19 @@ in
   # Cisco AnyConnect via OpenConnect. The proprietary Secure Client is not packaged.
   # CMU's gateway is vpn.cmu.edu. Login is the NetworkManager auth dialog (Andrew ID, Duo).
   # The stock auth dialog misses the HttpOnly SAML cookie on WebKitGTK 2.46+.
-  networking.networkmanager.plugins = [
-    (pkgs.networkmanager-openconnect.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [
+  # OpenConnect also starts SSO before re-posting a changed group, so the first
+  # response's faculty tunnel group (FACSTAFF_VPN) is what gets authenticated.
+  networking.networkmanager.plugins = let
+    openconnect = pkgs.openconnect.overrideAttrs (old: {
+      patches = lib.toList (old.patches or [ ]) ++ [
+        ../../artifacts/patches/openconnect-sso-after-group.patch
+      ];
+    });
+  in [
+    ((pkgs.networkmanager-openconnect.override {
+      inherit openconnect;
+    }).overrideAttrs (old: {
+      patches = lib.toList (old.patches or [ ]) ++ [
         ../../artifacts/patches/nm-openconnect-saml-cookies.patch
       ];
     }))

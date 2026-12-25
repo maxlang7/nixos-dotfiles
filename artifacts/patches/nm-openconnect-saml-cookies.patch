@@ -1,26 +1,122 @@
-WebKitGTK 2.46+ hides Cisco's HttpOnly SAML cookie from get_cookies().
-
 --- a/auth-dialog/main.c
 +++ b/auth-dialog/main.c
-@@ -656,22 +656,21 @@
- static void load_changed_cb (WebKitWebView *web_view, WebKitLoadEvent load_event, struct WebviewContext *ctx)
- {
- 	WebKitCookieManager *cm;
--	const char *uri;
+@@ -27,6 +27,8 @@
  
- 	if (load_event != WEBKIT_LOAD_FINISHED) {
+ #include <string.h>
+ #include <errno.h>
++#include <stdio.h>
++#include <stdarg.h>
+ #include <unistd.h>
+ #include <getopt.h>
+ 
+@@ -648,53 +650,157 @@
+ 	void *privdata;
+ 	GMutex mutex;
+ 	GCond cv;
++	GHashTable *grabbed; /* Set-Cookie headers WebKit never put in the jar */
+ 	int done;
++	int polls;
++	int fetching;
+ };
+ 
+ static void cookie_cb (GObject *source_obj, GAsyncResult *res, gpointer data);
+ 
+-static void load_changed_cb (WebKitWebView *web_view, WebKitLoadEvent load_event, struct WebviewContext *ctx)
++static void saml_log(const char *fmt, ...)
+ {
+-	WebKitCookieManager *cm;
+-	const char *uri;
++	va_list ap;
++	char *msg;
++	FILE *f;
+ 
+-	if (load_event != WEBKIT_LOAD_FINISHED) {
++	va_start(ap, fmt);
++	msg = g_strdup_vprintf(fmt, ap);
++	va_end(ap);
++	g_printerr("%s", msg);
++	f = fopen("/tmp/nm-openconnect-saml.log", "a");
++	if (f) {
++		fputs(msg, f);
++		fclose(f);
++	}
++	g_free(msg);
++}
++
++static void remember_cookie(struct WebviewContext *ctx, const char *name, const char *value)
++{
++	if (!ctx || !name || !value || !value[0])
++		return;
++	if (!ctx->grabbed)
++		ctx->grabbed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
++	if (!g_hash_table_contains(ctx->grabbed, name))
++		saml_log("nm-openconnect: saw cookie %s\n", name);
++	g_hash_table_replace(ctx->grabbed, g_strdup(name), g_strdup(value));
++}
++
++static void harvest_response_cookies(struct WebviewContext *ctx)
++{
++	WebKitWebResource *resource;
++	WebKitURIResponse *response;
++	SoupMessageHeaders *headers;
++	SoupMessageHeadersIter iter;
++	const char *name, *value;
++
++	if (!ctx->webview)
++		return;
++	resource = webkit_web_view_get_main_resource(ctx->webview);
++	if (!resource)
  		return;
++	response = webkit_web_resource_get_response(resource);
++	if (!response)
++		return;
++	headers = webkit_uri_response_get_http_headers(response);
++	if (!headers)
++		return;
++	soup_message_headers_iter_init(&iter, headers);
++	while (soup_message_headers_iter_next(&iter, &name, &value)) {
++		SoupCookie *cookie;
++		if (g_ascii_strcasecmp(name, "Set-Cookie") != 0)
++			continue;
++		cookie = soup_cookie_parse(value, NULL);
++		if (!cookie)
++			continue;
++		remember_cookie(ctx, soup_cookie_get_name(cookie), soup_cookie_get_value(cookie));
++		soup_cookie_free(cookie);
  	}
++}
  
 -	cm = webkit_web_context_get_cookie_manager(webkit_web_context_get_default());
 -	uri = webkit_web_view_get_uri(web_view);
--
--	webkit_cookie_manager_get_cookies(cm, uri, NULL, cookie_cb, ctx);
-+	/* get_cookies(uri) on the default web-context jar drops Cisco's HttpOnly
-+	 * acSamlv2Token under WebKitGTK 2.46+. Read every cookie from the view. */
++static void request_cookies(struct WebviewContext *ctx)
++{
++	WebKitCookieManager *cm;
++
++	if (ctx->done || ctx->fetching || !ctx->webview)
++		return;
 +	cm = webkit_website_data_manager_get_cookie_manager(
-+		webkit_web_view_get_website_data_manager(web_view));
++		webkit_web_view_get_website_data_manager(ctx->webview));
++	ctx->fetching = 1;
 +	webkit_cookie_manager_get_all_cookies(cm, NULL, cookie_cb, ctx);
++}
++
++static gboolean poll_cookies(gpointer data)
++{
++	request_cookies(data);
++	return G_SOURCE_REMOVE;
++}
+ 
+-	webkit_cookie_manager_get_cookies(cm, uri, NULL, cookie_cb, ctx);
++static void load_changed_cb (WebKitWebView *web_view, WebKitLoadEvent load_event, struct WebviewContext *ctx)
++{
++	/* webkit_web_view_get_main_resource segfaults if called from this
++	 * signal during COMMITTED (WebKitGTK 2.54, inside didCommitLoadForFrame).
++	 * Cookies are read later, from the async cookie callback. */
++	if (load_event != WEBKIT_LOAD_FINISHED)
++		return;
++	saml_log("nm-openconnect: load finished %s\n",
++		 webkit_web_view_get_uri(web_view) ? webkit_web_view_get_uri(web_view) : "(no uri)");
++	request_cookies(ctx);
  }
  
  static void cookie_cb (GObject *source_obj, GAsyncResult *res, gpointer data)
@@ -30,16 +126,110 @@ WebKitGTK 2.46+ hides Cisco's HttpOnly SAML cookie from get_cookies().
  	WebKitWebResource *resource = NULL;
  	WebKitURIResponse *response = NULL;
  	SoupMessageHeaders *headers =  NULL;
-@@ -681,7 +680,7 @@
- 	int result, i, num_cookies = 0, num_headers = 0;
- 	const char *name, *value, *uri = webkit_web_view_get_uri(ctx->webview);
+ 	SoupMessageHeadersIter iter;
+ 	GList *cookies, *l;
++	GHashTableIter hit;
+ 	char **cookie_array = NULL, **headers_array = NULL;
+-	int result, i, num_cookies = 0, num_headers = 0;
+-	const char *name, *value, *uri = webkit_web_view_get_uri(ctx->webview);
++	int result, i, num_cookies = 0, num_headers = 0, have_token = 0;
++	const char *name, *value;
++	const char *uri = webkit_web_view_get_uri(ctx->webview);
++	const char *report_uri = uri;
++	gpointer hname, hvalue;
  
 -	cookies = webkit_cookie_manager_get_cookies_finish(cm, res, NULL);
++	ctx->fetching = 0;
++	if (ctx->done)
++		return;
++
++	harvest_response_cookies(ctx);
 +	cookies = webkit_cookie_manager_get_all_cookies_finish(WEBKIT_COOKIE_MANAGER(source_obj), res, NULL);
  
  	for (l = cookies; l != NULL; l = l->next) {
- 		num_cookies++;
-@@ -751,6 +750,9 @@
+-		num_cookies++;
++		SoupCookie *cookie = (SoupCookie *)l->data;
++		remember_cookie(ctx, soup_cookie_get_name(cookie), soup_cookie_get_value(cookie));
+ 	}
++	g_list_free_full(cookies, (GDestroyNotify)soup_cookie_free);
+ 
+-	cookie_array = calloc(2 * (num_cookies + 1), sizeof(char*) );
++	if (ctx->grabbed) {
++		num_cookies = g_hash_table_size(ctx->grabbed);
++		cookie_array = calloc(2 * (num_cookies + 1), sizeof(char *));
++		i = 0;
++		g_hash_table_iter_init(&hit, ctx->grabbed);
++		while (g_hash_table_iter_next(&hit, &hname, &hvalue)) {
++			cookie_array[i++] = strdup(hname);
++			cookie_array[i++] = strdup(hvalue);
++			if (!strcmp(hname, "acSamlv2Token") && hvalue && ((char *)hvalue)[0])
++				have_token = 1;
++		}
++	}
+ 
+-	for (l = cookies, i = 0; l != NULL; l = l->next, i+=2) {
+-		SoupCookie *cookie = (SoupCookie *)l->data;
+-		cookie_array[i] = strdup(soup_cookie_get_name(cookie));
+-		cookie_array[i+1] = strdup(soup_cookie_get_value(cookie));
++	/* openconnect treats the final SAML page as "done" even with no token.
++	 * Hold that URL back until the cookie shows up. */
++	if (!have_token && uri && strstr(uri, "saml_ac_login")) {
++		ctx->polls++;
++		saml_log("nm-openconnect: success page, no acSamlv2Token yet (%d)\n", ctx->polls);
++		if (ctx->polls < 40) {
++			g_timeout_add(250, poll_cookies, ctx);
++			goto out_free;
++		}
+ 	}
+-	g_list_free_full(cookies, (GDestroyNotify)soup_cookie_free);
+ 
+ 	resource = webkit_web_view_get_main_resource(ctx->webview);
+ 	if (resource)
+@@ -713,29 +819,32 @@
+ 			}
+ 	}
+ 
++	if (have_token)
++		saml_log("nm-openconnect: got acSamlv2Token\n");
+ 	result = openconnect_webview_load_changed(ctx->vpninfo,
+ 						  &(struct oc_webview_result) {
+-							  .uri = uri,
++							  .uri = report_uri,
+ 							  .cookies = (const char **)cookie_array,
+ 							  .headers = (const char **)headers_array,
+ 						  });
+ 
+-	for (i = 0; cookie_array && i < 2 * (num_cookies + 1); i++) {
+-		free(cookie_array[i]);
+-	}
+-	free(cookie_array);
+-
+-	for (i = 0; headers_array && i < 2 * (num_headers + 1); i++) {
+-		free(headers_array[i]);
+-	}
+-	free(headers_array);
+-
+ 	if (!result) {
+ 		g_mutex_lock(&ctx->mutex);
+ 		ctx->done = 1;
+ 		g_cond_signal(&ctx->cv);
+ 		g_mutex_unlock(&ctx->mutex);
++	} else if (!have_token && ctx->polls < 40 && uri && strstr(uri, "saml")) {
++		ctx->polls++;
++		g_timeout_add(250, poll_cookies, ctx);
+ 	}
++
++out_free:
++	for (i = 0; cookie_array && cookie_array[i]; i++)
++		free(cookie_array[i]);
++	free(cookie_array);
++	for (i = 0; headers_array && i < 2 * (num_headers + 1); i++)
++		free(headers_array[i]);
++	free(headers_array);
+ }
+ 
+ static gboolean open_webview_idle(gpointer data)
+@@ -751,14 +860,17 @@
  	webView = WEBKIT_WEB_VIEW(webkit_web_view_new());
  
  	dm = webkit_web_view_get_website_data_manager(webView);
@@ -49,3 +239,34 @@ WebKitGTK 2.46+ hides Cisco's HttpOnly SAML cookie from get_cookies().
  	if (dm)
  		cm = webkit_website_data_manager_get_cookie_manager(dm);
  	if (cm)
+ 		storage = g_string_new (g_get_user_data_dir());
+ 	if (storage)
+-		storage = g_string_append(storage, "/openconnect_saml_cookies");
++		storage = g_string_append(storage, "/openconnect_saml_cookies.sqlite");
+ 	if (storage) {
+-		webkit_cookie_manager_set_persistent_storage(cm, storage->str, WEBKIT_COOKIE_PERSISTENT_STORAGE_TEXT);
++		webkit_cookie_manager_set_persistent_storage(cm, storage->str, WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+ 		webkit_cookie_manager_set_accept_policy(cm, WEBKIT_COOKIE_POLICY_ACCEPT_ALWAYS);
+ 		g_string_free(storage, TRUE);
+ 	}
+@@ -789,6 +901,11 @@
+ 	g_cond_init(&ctx.cv);
+ 	ctx.login_uri = login_uri;
+ 	ctx.done = 0;
++	ctx.polls = 0;
++	ctx.fetching = 0;
++	ctx.grabbed = NULL;
++	ctx.webview = NULL;
++	saml_log("nm-openconnect: open webview %s\n", login_uri ? login_uri : "(none)");
+ 
+ 	g_mutex_lock(&ctx.mutex);
+ 	g_idle_add(open_webview_idle, &ctx);
+@@ -796,6 +913,8 @@
+ 		g_cond_wait(&ctx.cv, &ctx.mutex);
+ 	}
+ 	g_mutex_unlock(&ctx.mutex);
++	if (ctx.grabbed)
++		g_hash_table_destroy(ctx.grabbed);
+ 
+ 	return 0;
+ }
