@@ -78,6 +78,7 @@ modules/nixos/         # system modules (maxlang.nix is the main aggregator)
 modules/home_manager/  # home-manager modules (hyprland, waybar, yazi, zed, ...)
 artifacts/             # plain config files & assets referenced by modules
 images/                # wallpapers
+tests/                 # VM tests: the desktop, the nightly updater, boot fallback
 docs/                  # architecture notes
 ```
 
@@ -104,5 +105,32 @@ On Aragorn, use `nrs` or include `--impure` on manual rebuilds. A pre-switch
 check stops activation if the build omitted an existing local module at
 `/etc/nixos/private/system.nix`. This protects Wi-Fi and WireGuard settings.
 The public flake can still build without it. Keep local settings and credentials outside Git.
+
+## Nightly updates
+
+Aragorn updates its flake inputs once a day, from 4am or whenever it is next
+awake, plugged in, and online. The new version is built from the configuration
+that is running, so unfinished edits here are never deployed. It is kept only if:
+
+1. it builds;
+2. the desktop works in a VM (`tests/desktop.nix`);
+3. after activation, no service has stopped or started failing, and the network works.
+
+Otherwise the old configuration stays, or comes back, and a notification says why.
+`flake.lock` changes only after success; commit it yourself. If a new generation
+cannot boot twice in a row, the boot loader returns to an older one.
+
+```bash
+journalctl -u nixos-upgrade    # what happened
+sudo touch /var/lib/nixos-upgrade/force && sudo systemctl start nixos-upgrade    # run it now
+```
+
+After changing the updater, run its tests. They take a few minutes each:
+
+```bash
+nix build --impure -L .#checks.x86_64-linux.autoupgrade      # rejections and rollbacks
+nix build --impure -L .#checks.x86_64-linux.boot-fallback    # an unbootable generation
+nix build --impure -L .#checks.x86_64-linux.desktop          # the desktop itself
+```
 
 *“Brevity is the soul of wit”*
