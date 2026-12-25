@@ -177,6 +177,7 @@
     "exec": "python3 /etc/nixos/artifacts/scripts/waybar-network.py",
     "return-type": "json",
     "interval": 5,
+    "signal": 15,
     "escape": false,
     "tooltip": true,
     "on-click": "popup-launch network 1100 700 audio-select network",
@@ -188,6 +189,7 @@
     "exec": "waybar-bluetooth",
     "return-type": "json",
     "interval": 3,
+    "signal": 16,
     "format": "{}",
     "on-click": "popup-launch bluetooth 900 650 audio-select bluetooth"
   },
