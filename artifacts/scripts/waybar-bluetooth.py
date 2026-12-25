@@ -24,12 +24,12 @@ def status(objects, phone_address=""):
         visible.append((alias, battery))
     if visible:
         alias, battery = visible[0]
-        text = f"<span size='50%'> </span>{battery}%" if battery is not None else ''
+        text = f"<span size='40%'> </span>{battery}%" if battery is not None else ''
         tooltip = "\n".join(name + (f" {level}%" if level is not None else "")
                             for name, level in visible)
         return {"text": text, "tooltip": tooltip, "class": "connected"}
     state = "on" if powered else "off"
-    return {"text": f"<span size='50%'> </span>{state}", "tooltip": f"Bluetooth {state}", "class": state}
+    return {"text": f"<span size='40%'> </span>{state}", "tooltip": f"Bluetooth {state}", "class": state}
 
 
 def main():

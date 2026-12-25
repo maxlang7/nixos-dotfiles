@@ -13,7 +13,7 @@ window#waybar {
 /* The only horizontal spacing rule: every module gets the same padding. */
 .module {
     margin: 0;
-    padding: 0 7px;
+    padding: 0 4px;
 }
 
 #custom-capture {
@@ -21,9 +21,14 @@ window#waybar {
     padding-bottom: 1px; /* centers the enlarged icon */
 }
 
+/* Matches the visible margin at the right edge. */
+#custom-powerbutton {
+    padding-left: 6px;
+}
+
 /* The flame emoji has its own blank edge. */
 #custom-run-streak {
-    padding-left: 5px;
+    padding-left: 2px;
 }
 
 #custom-wlsunset,
@@ -84,16 +89,16 @@ window#waybar {
     color: #cc241d;
 }
 
-/* The buttons carry 3px of the 7px, which also separates the numbers. */
+/* The buttons carry 2px of the 4px, which also separates the numbers. */
 #workspaces {
-    padding: 0 4px;
+    padding: 0 2px;
 }
 
 #workspaces button {
     min-width: 0;
     min-height: 0;
     margin: 0;
-    padding: 0 3px;
+    padding: 0 2px;
     color: #fbf1c7;
 }
 

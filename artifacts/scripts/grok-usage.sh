@@ -16,7 +16,7 @@ emit() {
 }
 
 markup() {
-  printf '%s<span size="50%%"> </span>%s' "$icon" "$1"
+  printf '%s<span size="40%%"> </span>%s' "$icon" "$1"
 }
 
 fail() {

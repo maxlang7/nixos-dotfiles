@@ -23,7 +23,7 @@ poll_seconds=600
 error_json() {
   jq -cn --arg text "$1" --arg tooltip "$2" --arg account "$account_label" \
     --arg symbol "$account_symbol" '
-    {text:($symbol + "<span size=\"50%\"> </span>" + $text),
+    {text:($symbol + "<span size=\"40%\"> </span>" + $text),
      tooltip:($account + ": " + $tooltip),
      class:"error"}'
 }
@@ -153,7 +153,7 @@ if [ -n "$five_pct" ]; then
 fi
 
 jq -cn \
-  --arg text "$account_symbol<span size=\"50%\"> </span>$five_str ($week_str)" \
+  --arg text "$account_symbol<span size=\"40%\"> </span>$five_str<span size=\"40%\"> </span>($week_str)" \
   --arg tooltip "$tooltip" \
   --arg class "$class" \
   '{text:$text,tooltip:$tooltip,class:$class}'

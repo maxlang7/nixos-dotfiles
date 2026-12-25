@@ -99,6 +99,10 @@ tip=$(printf '%s\n' \
   "$(printf '%-11s %s %s' 'Cell' "${tech:-?}" "${model:-?}")")
 
 display_time=""
-[ -n "$eta" ] && display_time=" (${eta% until *})"
-jq -cn --arg t "$icon<span size=\"50%\"> </span>$cap%$display_time" --arg tt "$tip" --arg c "$class" --argjson p "${cap:-0}" \
+gap="<span size='40%'> </span>"
+if [ -n "$eta" ]; then
+  eta=${eta% until *}
+  display_time="$gap(${eta/ /"$gap"})"
+fi
+jq -cn --arg t "$icon<span size=\"40%\"> </span>$cap%$display_time" --arg tt "$tip" --arg c "$class" --argjson p "${cap:-0}" \
   '{"text":$t,"tooltip":$tt,"class":$c,"percentage":$p}'

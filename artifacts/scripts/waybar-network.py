@@ -34,16 +34,18 @@ if wifi:
     if active:
         ssid, strength = active
         label = f"{html.escape(ssid)} ({strength}%)"
+        shown = f"{html.escape(ssid)}<span size='40%'> </span>({strength}%)"
     else:
         label = html.escape(run("nmcli", "-g", "GENERAL.CONNECTION",
                                 "device", "show", wifi))
+        shown = label
     # Material Design's wifi-lock is one glyph, so the VPN adds no extra item.
     icon = "󰤪" if vpn else ""
-    text = f"{icon}<span size='50%'> </span>{label}"
+    text = f"{icon}<span size='40%'> </span>{shown}"
     tooltip = f"Wi-Fi: {label}\n" + html.escape(tooltip)
     state = "vpn" if vpn else "wifi"
 elif any(kind == "ethernet" and state == "connected" for _, kind, state in devices):
-    text = "󰈀" + ("<span size='50%'> </span>󰌾" if vpn else "")
+    text = "󰈀" + ("<span size='40%'> </span>󰌾" if vpn else "")
     tooltip = "Ethernet\n" + html.escape(tooltip)
     state = "vpn" if vpn else "ethernet"
 else:

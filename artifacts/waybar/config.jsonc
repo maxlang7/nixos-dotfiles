@@ -70,7 +70,7 @@
   //   "exec": "uairctl fetch '{\"text\":\"{time}\",\"class\":\"{state}\",\"percentage\":{percent}}'"
   // },
   "backlight": {
-    "format": "󰖨<span size='50%'> </span>{percent}%",
+    "format": "󰖨<span size='40%'> </span>{percent}%",
     "tooltip-format": "Screen brightness: {percent}%"
   },
   "custom/codex-usage-cmu": {
@@ -158,7 +158,7 @@
     "tooltip": false
   },
   "clock#2": {
-    "format": "{:%r}",
+    "format": "{:%I:%M:%S<span size='4608'> </span>%p}",
     "tooltip": false,
     "interval": 1
   },
@@ -167,7 +167,7 @@
     "tooltip": false
   },
   "custom/run-streak": {
-    "format": "<span size='80%' rise='1pt'>🔥</span><span size='30%'> </span>{}",
+    "format": "<span size='80%' rise='1pt'>🔥</span><span size='15%'> </span>{}",
     "exec": "bash /etc/nixos/artifacts/scripts/run-streak.sh",
     "interval": 3600,
     "tooltip": true,
@@ -195,8 +195,8 @@
   },
   "pulseaudio": {
     //"scroll-step": 1,
-    "format": "{icon}<span size='50%'> </span>{volume}%",
-    "format-bluetooth": "{icon}<span size='50%'> </span>{volume}%",
+    "format": "{icon}<span size='40%'> </span>{volume}%",
+    "format-bluetooth": "{icon}<span size='40%'> </span>{volume}%",
     "format-muted": "",
     "format-icons": {
       "headphone": "",
@@ -214,13 +214,13 @@
   },
   "memory": {
     "interval": 5,
-    "format": "Mem {}%",
+    "format": "Mem<span size='40%'> </span>{}%",
     "on-click": "popup-launch btop 1200 760 btop",
     "on-click-right": "popup-launch htop 1200 760 htop"
   },
   "cpu": {
     "interval": 5,
-    "format": "CPU {usage}%",
+    "format": "CPU<span size='40%'> </span>{usage}%",
     "on-click": "popup-launch btop 1200 760 btop",
     "on-click-right": "popup-launch htop 1200 760 htop"
   },
