@@ -100,7 +100,7 @@ local scratchpads = {
     t3code = "t3code-desktop",
 }
 if not os.getenv("ARAGORN_RECOVERY") then
-    scratchpads.music = "feishin"
+    scratchpads.music = "wren"
     scratchpads["music-edit"] = "ghostty -e yazi ~/Music/navidrome/ & sleep 0.1; picard"
     scratchpads.email = "/home/maxlang/Projects/tandem-mail/scripts/launch.sh --scratchpad"
     scratchpads.todo = [=[ghostty --background-opacity=1 --class=taskwarrior --title="Tasks" -e env -u NO_COLOR taskwarrior-tui]=]
@@ -163,7 +163,7 @@ hl.on("hyprland.start", function()
         hl.exec_cmd("python3 ~/.config/waybar/fullscreen.py")
         hl.exec_cmd("notification-control session-start")
         hl.exec_cmd("sway-audio-idle-inhibit")
-        hl.exec_cmd([=[feishin]=], { workspace = "special:music silent", no_initial_focus = true })
+        hl.exec_cmd([=[wren]=], { workspace = "special:music silent", no_initial_focus = true })
         hl.exec_cmd([=[/home/maxlang/Projects/chord/scripts/launch.sh]=], { workspace = "special:im silent", no_initial_focus = true })
         hl.exec_cmd([=[ghostty --background-opacity=1 --class=cmu-calendar --title="CMU Calendar" -e calendar-tui]=], { workspace = "special:calendar silent", no_initial_focus = true })
         hl.exec_cmd([=[clipse -listen]=])
