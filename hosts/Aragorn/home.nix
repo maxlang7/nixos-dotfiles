@@ -36,6 +36,7 @@ in
       ../../modules/home_manager/taskwarrior.nix
       ../../modules/home_manager/codex-shortcuts.nix
       ../../modules/home_manager/t3-settings.nix
+      ../../modules/home_manager/t3-history-backup.nix
       ../../modules/home_manager/hyprland.nix
       ../../modules/home_manager/minecraft.nix
       ../../modules/home_manager/waybar.nix
